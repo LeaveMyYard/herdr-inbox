@@ -90,6 +90,7 @@ fn every_hook_reaches_the_binary_with_its_own_event() {
     seen.sort();
     let want = [
         ("PostToolBatch", "bin post-tool-batch"),
+        ("PreToolUse", "bin pre-tool-use"),
         ("SessionStart", "bin session-start"),
         ("Stop", "bin rewake-watch"),
         ("Stop", "bin stop"),
@@ -116,6 +117,7 @@ fn the_plugin_config_points_at_the_launcher() {
     let launch = "${CLAUDE_PLUGIN_ROOT}/scripts/launch";
     assert_eq!(launcher_args("SessionStart"), [launch, "session-start"]);
     assert_eq!(launcher_args("SubagentStart"), [launch, "subagent-start"]);
+    assert_eq!(launcher_args("PreToolUse"), [launch, "pre-tool-use"]);
     let server = &json_of(".claude-plugin/plugin.json")["mcpServers"]["herdr-inbox"];
     assert_eq!(server["command"], "sh");
     assert_eq!(server["args"], serde_json::json!([launch, "mcp"]));
@@ -132,4 +134,12 @@ fn session_start_fires_for_every_source_a_session_starts_from() {
     let mut sources: Vec<&str> = matcher.split('|').collect();
     sources.sort_unstable();
     assert_eq!(sources, ["clear", "compact", "fork", "resume", "startup"]);
+}
+
+#[test]
+fn the_pre_tool_use_matcher_takes_the_inbox_tools_under_either_server_name() {
+    // Claude Code reads a matcher with characters beyond [A-Za-z0-9_|] as a regex
+    let hooks = json_of("hooks/hooks.json");
+    let matcher = hooks["hooks"]["PreToolUse"][0]["matcher"].as_str().unwrap();
+    assert_eq!(matcher, "mcp__.*herdr-inbox__(ask|alert)_operator");
 }

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from herdr_inbox import service
-from herdr_inbox.hook import SESSION_RULES
+from herdr_inbox.hook import SESSION_RULES, SUBAGENT_DENIED
 from herdr_inbox.service import Caller
 
 from .conftest import subprocess_env
@@ -49,7 +49,7 @@ def test_startup_injects_rules(fake_herdr):
     ctx = context_of(run_hook("session-start", {"session_id": "aaaaaaaa-0000-4000-8000-00000000000a", "source": "startup"}))
     assert ctx == SESSION_RULES
     for phrase in ("ask_operator", "Ask once", "`[inbox]` messages naming the Q ids", "list_my_questions",
-                   "destructive", "subagent", "herdr-inbox:operator-questions"):
+                   "destructive", "Subagents never use the inbox", "herdr-inbox:operator-questions"):
         assert phrase in ctx
 
 
@@ -74,7 +74,28 @@ def test_compact_without_questions_is_just_the_rules(store, fake_herdr):
 
 def test_subagent_start(fake_herdr):
     ctx = context_of(run_hook("subagent-start", {"agent_id": "a1", "agent_type": "Explore"}), "SubagentStart")
-    assert "ask_operator" in ctx and "asked_by" in ctx
+    # the inbox is for top-level sessions only: a subagent asks its parent agent
+    assert "top-level sessions only" in ctx and "parent agent" in ctx and "SendMessage" in ctx
+    assert "asked_by" not in ctx
+
+
+def test_pre_tool_use_denies_a_subagents_inbox_call(fake_herdr):
+    for tool in ("mcp__plugin_herdr-inbox_herdr-inbox__ask_operator", "mcp__herdr-inbox__alert_operator"):
+        proc = run_hook("pre-tool-use", {"session_id": "s", "agent_id": "a1", "tool_name": tool})
+        assert proc.returncode == 0, proc.stderr
+        assert json.loads(proc.stdout) == {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": SUBAGENT_DENIED}}
+
+
+def test_pre_tool_use_lets_top_level_and_bad_payloads_through(fake_herdr):
+    ask = "mcp__plugin_herdr-inbox_herdr-inbox__ask_operator"
+    for payload in ({"session_id": "s", "tool_name": ask},
+                    {"agent_id": "a1", "tool_name": "mcp__plugin_herdr-inbox_herdr-inbox__check_answers"},
+                    {"agent_id": "a1", "tool_name": "mcp__other__ask_operator"},
+                    "{not json", "[]", ""):
+        proc = run_hook("pre-tool-use", payload)
+        assert (proc.returncode, proc.stdout) == (0, ""), payload
 
 
 def test_broken_db_never_fails(tmp_path, fake_herdr):

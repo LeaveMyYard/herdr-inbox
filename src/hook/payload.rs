@@ -17,6 +17,8 @@ pub struct Payload {
     pub source: Option<String>,
     /// `agent_id` is present and truthy: a subagent's or teammate's hook.
     pub agent_id: bool,
+    /// `tool_name` (PreToolUse).
+    pub tool_name: Option<String>,
 }
 
 impl Payload {
@@ -46,6 +48,7 @@ impl Payload {
             transcript_path: text(map, "transcript_path"),
             source: text(map, "source"),
             agent_id: map.get("agent_id").is_some_and(truthy),
+            tool_name: text(map, "tool_name"),
         })
     }
 }

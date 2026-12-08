@@ -8,6 +8,7 @@
 pub mod deliver;
 pub mod output;
 pub mod payload;
+pub mod pre_tool_use;
 pub mod rules;
 pub mod session_start;
 
@@ -102,6 +103,12 @@ fn run_at(
             ("SessionStart", session_start::context(&db, &payload))
         }
         "subagent-start" => ("SubagentStart", SUBAGENT_RULES.to_owned()),
+        "pre-tool-use" => {
+            return Outcome {
+                stdout: pre_tool_use::decision(&payload),
+                code: 0,
+            };
+        }
         "post-tool-batch" | "stop" => {
             let name = if event == "stop" {
                 "Stop"

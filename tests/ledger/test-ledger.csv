@@ -516,6 +516,8 @@ tests/test_hook.py::test_startup_does_not_list_questions,tests/test_hook.py,herd
 tests/test_hook.py::test_compact_lists_this_sessions_pending_questions,tests/test_hook.py,herdr-inbox --test hook session_start::compact_lists_this_sessions_pending_questions,mapped,,P2
 tests/test_hook.py::test_compact_without_questions_is_just_the_rules,tests/test_hook.py,herdr-inbox --test hook session_start::compact_lists_this_sessions_pending_questions,mapped,,P2
 tests/test_hook.py::test_subagent_start,tests/test_hook.py,herdr-inbox --test hook session_start::subagents_get_their_rules_and_garbage_or_no_pane_gets_nothing,mapped,,P2
+tests/test_hook.py::test_pre_tool_use_denies_a_subagents_inbox_call,tests/test_hook.py,herdr-inbox --test hook pre_tool_use::a_subagents_inbox_call_is_denied_with_the_escalation_rule,mapped,,P2
+tests/test_hook.py::test_pre_tool_use_lets_top_level_and_bad_payloads_through,tests/test_hook.py,herdr-inbox --test hook pre_tool_use::a_top_level_call_or_a_bad_payload_goes_ahead_silently,mapped,,P2
 tests/test_hook.py::test_broken_db_never_fails,tests/test_hook.py,herdr-inbox --test hook session_start::an_unusable_or_older_database_costs_the_list_never_the_rules,mapped,,P2
 tests/test_hook.py::test_garbage_input_never_fails,tests/test_hook.py,herdr-inbox --test hook session_start::subagents_get_their_rules_and_garbage_or_no_pane_gets_nothing,mapped,,P2
 tests/test_hook.py::test_plugin_hook_and_mcp_config_point_at_the_cli,tests/test_hook.py,herdr-inbox --test launch manifest::the_plugin_config_points_at_the_launcher,mapped,,P5

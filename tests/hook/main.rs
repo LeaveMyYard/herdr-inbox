@@ -8,6 +8,7 @@ mod common;
 mod delivery;
 #[path = "../support/herdr_cli.rs"]
 mod herdr_cli;
+mod pre_tool_use;
 mod rewake;
 mod run;
 mod session_start;

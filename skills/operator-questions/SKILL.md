@@ -1,6 +1,6 @@
 ---
 name: operator-questions
-description: How to ask the human operator a question without blocking (ask_operator) or flag something for them to check (alert_operator), through herdr-inbox. Use when you need a decision, missing information or a preference from the operator and could keep working meanwhile, when you get an `[inbox]` answer message, after compaction or resume, or when briefing a subagent that may need to ask the operator something.
+description: How to ask the human operator a question without blocking (ask_operator) or flag something for them to check (alert_operator), through herdr-inbox. Use when you need a decision, missing information or a preference from the operator and could keep working meanwhile, when you get an `[inbox]` answer message, after compaction or resume, or when a subagent brings you a question it cannot settle itself.
 ---
 
 # Asking the operator through the inbox
@@ -68,7 +68,7 @@ history. Make it self-contained:
   next to calls from other agents. For a single question it is optional (its `header` or
   text stands in).
 - Put long supporting detail (log excerpts, the tradeoff) in `context`, not in `question`.
-- Set `asked_by` when you are a subagent or one of several roles in the pane, e.g.
+- Set `asked_by` when the session plays one of several roles in the pane, e.g.
   `"reviewer PR 42"`, so the operator knows who is asking.
 
 Good: `question="api#42: merge with a merge commit or squash? The branch carries history from #40."`,
@@ -95,9 +95,18 @@ before a compaction) and marks them seen.
 
 ## Subagents
 
-Subagents do not see this guidance unless you pass it on. When you brief a subagent that may
-need the operator, include: "If you need a decision from the operator and can keep working, call
-`ask_operator` once with a self-contained question and `asked_by` set to your role; do not
-wait for the answer; report the Q-number back. To flag something the operator should check,
-with no answer needed, call `alert_operator` with `asked_by` set to your role." Answers are delivered to the main session's
-pane, so you (the main agent) act on them.
+The inbox is for top-level sessions only. Subagents (Agent-tool subagents, teammates, workflow
+agents) do not call `ask_operator` or `alert_operator`: their start rules tell them to ask their
+parent agent instead, and a PreToolUse hook refuses the call if they try. Questions climb the
+agent tree, and only the top-level session asks the operator. Do not tell a subagent to use
+`ask_operator`.
+
+- A subagent's question reaches you in its report or as a message. Answer it yourself when you
+  can: you usually know the context it lacks.
+- When you are a subagent yourself and cannot answer, escalate it to your own parent the same
+  way (report or SendMessage), rephrased so your parent can decide.
+- When you are the top-level session and cannot answer, ask the operator through `ask_operator`
+  in your own words: self-contained, in the operator's terms rather than the subagent's jargon,
+  with the options and your recommendation. Keep working meanwhile.
+- When the answer arrives, pass it back to the subagent (SendMessage) if it is still running,
+  or act on it yourself.

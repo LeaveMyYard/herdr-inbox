@@ -12,5 +12,14 @@ pub fn hook_output(event_name: &str, context: &str) -> String {
     )
 }
 
+/// `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+/// "permissionDecisionReason": …}}`: the tool call is refused, and the agent reads `reason`.
+pub fn deny_output(reason: &str) -> String {
+    format!(
+        "{{\"hookSpecificOutput\": {{\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": {}}}}}",
+        json_string(reason)
+    )
+}
+
 #[cfg(test)]
 mod tests;

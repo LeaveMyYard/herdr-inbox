@@ -158,7 +158,13 @@ fn without_a_binary_the_python_hooks_run_then_the_static_rules() {
             "{event} outside herdr"
         );
     }
-    for event in ["stop", "post-tool-batch", "rewake-watch", "nonsense"] {
+    for event in [
+        "stop",
+        "post-tool-batch",
+        "pre-tool-use",
+        "rewake-watch",
+        "nonsense",
+    ] {
         let out = bare.sh("launch", &["hook", event], "{}", &[]);
         assert_eq!(
             (out.status.code(), stdout(&out).as_str()),

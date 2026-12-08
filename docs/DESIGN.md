@@ -32,7 +32,7 @@ One Python package, `herdr_inbox`, one CLI entry point `inbox`:
 | `inbox dismiss <id>` | close without answering |
 | `inbox sync-tokens` | recompute sidebar tokens for every pane (herdr startup hook) |
 | `inbox open` | open the popup (herdr `open` action) |
-| `inbox hook session-start\|subagent-start` | Claude Code hooks (see Agent onboarding) |
+| `inbox hook session-start\|subagent-start\|pre-tool-use` | Claude Code hooks (see Agent onboarding) |
 
 Runtime: Python ≥ 3.11, `uv`; dependencies `mcp` (FastMCP, called `MCPServer` since mcp 2.x) and `textual`.
 Storage: stdlib `sqlite3`, WAL mode, at
@@ -70,8 +70,9 @@ nothing is filed: `ask_operator` returns `{"status": "unavailable"}` telling the
 ask in chat, the hooks print nothing, and no herdr call is made. The plugin is
 installed at user scope, so this covers plain terminals, IDEs and `claude -p`.
 
-Which **subagent** asked is out of scope for the PoC; the optional `asked_by`
-argument carries the agent's own description of itself (e.g. "reviewer PR 42").
+Subagents do not ask the operator at all (2026-12-08): their questions go to their parent
+agent, and only a top-level session calls `ask_operator` (see Agent onboarding). The optional
+`asked_by` argument carries the session's own description of its role (e.g. "reviewer PR 42").
 
 ## Data model
 
@@ -1976,18 +1977,33 @@ Code plugin.
     `ask_operator` for anything you would otherwise ask in chat while you can
     keep working; ask once; never restate it; answers arrive as
     `[inbox] Q<n> answered`; after compaction/resume call `list_my_questions`
-    first; blocking/destructive confirmations keep the normal flow; pass the
-    rule on in subagent briefs; details in the skill. On `compact` and
+    first; blocking/destructive confirmations keep the normal flow; subagents'
+    questions come back to it, to answer or to ask the operator in its own words;
+    details in the skill. On `compact` and
     `resume` it appends the session's pending questions (`Q12 (open): …`, and
     answered-but-unseen ones), matched by session id only: `--resume` keeps
     the session id (checked with a real `claude -p --resume` run).
   - `SubagentStart` runs `inbox hook subagent-start`: one paragraph for
-    subagents (ask once with `asked_by`, do not wait, the answer goes to the
-    main session). The hooks reference documents `additionalContext` for
-    SubagentStart. It does not say SessionStart fires for subagents, and the
-    sub-agents page says a subagent starts with a fresh context (own prompt,
-    CLAUDE.md, git status), so SessionStart context is not assumed to reach
-    them; the main agent is also told to pass the rule on.
+    subagents. Since 2026-12-08 it says the inbox is for top-level sessions
+    only: ask the parent agent (in the report or with SendMessage), keep
+    working, and answer or escalate what its own subagents ask. Deep
+    subagents' questions were full of their own jargon and overloaded the
+    operator; a parent usually knows the answer, and when it does not it can
+    put the question in the operator's terms. The hooks reference documents
+    `additionalContext` for SubagentStart. It does not say SessionStart fires
+    for subagents, and the sub-agents page says a subagent starts with a fresh
+    context (own prompt, CLAUDE.md, git status), so SessionStart context is not
+    assumed to reach them.
+  - `PreToolUse`, matcher `mcp__.*herdr-inbox__(ask|alert)_operator` (the
+    plugin's server is `plugin_herdr-inbox_herdr-inbox`, a plain one
+    `herdr-inbox`), runs `inbox hook pre-tool-use`: the backstop. A payload
+    with a truthy `agent_id` whose `tool_name` is one of the two tools (checked
+    again in the hook) gets `permissionDecision: "deny"` with the escalation
+    rule as `permissionDecisionReason`; anything else prints nothing, so a
+    top-level session's call goes ahead. It fails open like every hook. No
+    contract change: a binary of the same contract without this event prints
+    nothing for it (the call goes ahead), and a binary with it under an older
+    hooks.json is never asked.
   - Both are fast (no mcp/textual import; ~40 ms through `uv run`) and never
     fail the session: any error means exit 0 with no output. Outside herdr
     they print nothing.

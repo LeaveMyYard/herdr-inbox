@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Subagents ask their parent, not the operator**. The inbox is for top-level sessions only:
+  deep subagents' questions were full of their own jargon, and their parent usually knows the
+  answer or can ask in the operator's terms. The SubagentStart rules now tell a subagent to put its
+  question in its report or send it with SendMessage and keep working, and to answer or escalate
+  what its own subagents ask. The SessionStart rules tell the top-level session to answer
+  subagents' questions or ask the operator in its own words, and no longer to pass ask_operator on.
+  A new PreToolUse hook refuses `ask_operator` and `alert_operator` from any payload with an
+  `agent_id`, with the same rule as the reason; top-level calls are untouched, and the hook fails
+  open. The tools' descriptions and the operator-questions skill say the same. Launcher contract
+  unchanged (2).
 - **The app feed publishes recent answers** (feed `minor` 1). Beside its entries, `feed.json` now has
   `answered`: each question answered in the last 24 hours, newest first, at most 20 per asker, with the
   option labels picked and whether anything was typed, never the typed words. It is fitted after every

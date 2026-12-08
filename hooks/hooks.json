@@ -37,6 +37,25 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*herdr-inbox__(ask|alert)_operator",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "-c",
+              "sh \"$1\" hook \"$2\" 2>/dev/null; exit 0",
+              "herdr-inbox-hook",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/launch",
+              "pre-tool-use"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolBatch": [
       {
         "hooks": [
