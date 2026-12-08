@@ -23,6 +23,11 @@ server (`claude mcp add ...`), paste the block below into your `CLAUDE.md`.
   `alert_operator(title, message, severity)` instead of writing it into chat; `withdraw_alert`
   if it resolves itself.
 - Blocking or destructive confirmations still go through the normal flow: ask in chat and wait.
-- When briefing a subagent, pass the rule on: `ask_operator` once, with `asked_by` set to its
-  role, and keep working.
+- Subagents never use the inbox (do not tell them to); their questions come to you. Answer
+  them, or ask the operator yourself and relay the answer (SendMessage).
+- If you are a subagent, do not call `ask_operator` or `alert_operator`: put your question in
+  your report or send it to your parent agent with SendMessage, and keep working.
 ```
+
+This route has no hooks: no SubagentStart rules and no PreToolUse hook refusing a subagent's
+`ask_operator`. The block above is the only thing that keeps subagents out of the inbox.

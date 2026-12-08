@@ -283,7 +283,22 @@ def pre_tool_use(payload: dict) -> dict | None:
                                    "permissionDecisionReason": SUBAGENT_DENIED}}
 
 
+def _run_pre_tool_use() -> int:
+    """The PreToolUse hook, before run()'s pane gate: the payload alone decides."""
+    try:
+        raw = sys.stdin.read()
+        denied = pre_tool_use(json.loads(raw) if raw.strip() else {})
+        if denied:
+            sys.stdout.write(json.dumps(denied) + "\n")
+            sys.stdout.flush()
+    except BaseException:  # noqa: BLE001 - a hook must never break the session: the call goes ahead
+        pass
+    return 0
+
+
 def run(event: str) -> int:
+    if event == "pre-tool-use":
+        return _run_pre_tool_use()
     try:
         from .proc import nested_claude
 
@@ -314,11 +329,6 @@ def run(event: str) -> int:
                 context = SESSION_RULES
         elif event == "subagent-start":
             name, context = "SubagentStart", SUBAGENT_RULES
-        elif event == "pre-tool-use":
-            denied = pre_tool_use(payload)
-            if not denied:
-                return 0
-            out = json.dumps(denied)
         elif event == "rewake-watch":  # asyncRewake: stdout + the launcher's wake exit
             from . import rewake
 
@@ -338,8 +348,7 @@ def run(event: str) -> int:
                 return 0
         else:
             return 0
-        if event != "pre-tool-use":
-            out = json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": context}})
+        out = json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": context}})
     except BaseException:  # noqa: BLE001 - a hook must never break the session
         return 0
     try:

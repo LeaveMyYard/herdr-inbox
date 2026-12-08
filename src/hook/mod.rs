@@ -46,6 +46,9 @@ impl Outcome {
 /// Runs hook `event` with `stdin` as the payload in this process's
 /// environment, and prints its output. The exit code to use is returned.
 pub fn main(event: &str) -> i32 {
+    if event == "pre-tool-use" {
+        return pre_tool_use::main(); // the payload alone decides: before the seat gate
+    }
     let env = PluginEnv::from_env();
     let claim = env.var("HC_TERMINAL_ID").is_some_and(|c| !c.is_empty());
     if (env.pane_id().is_none() && !claim) || nested_claude_here() {

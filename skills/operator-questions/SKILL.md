@@ -95,9 +95,10 @@ before a compaction) and marks them seen.
 
 ## Subagents
 
-The inbox is for top-level sessions only. Subagents (Agent-tool subagents, teammates, workflow
-agents) do not call `ask_operator` or `alert_operator`: their start rules tell them to ask their
-parent agent instead, and a PreToolUse hook refuses the call if they try. Questions climb the
+The inbox is for top-level sessions only. Subagents (any agent whose hooks carry an
+`agent_id`: a subagent or a teammate) do not call `ask_operator` or `alert_operator`: their
+start rules tell them to ask their parent agent instead, and a PreToolUse hook refuses the
+call if they try. Questions climb the
 agent tree, and only the top-level session asks the operator. Do not tell a subagent to use
 `ask_operator`.
 

@@ -51,9 +51,20 @@ fn a_top_level_call_or_a_bad_payload_goes_ahead_silently() {
     for raw in ["{not json", "[]", ""] {
         silent(raw, Some("w1:p1"));
     }
-    // outside a herdr pane the inbox is not there for anyone: nothing to refuse
-    silent(
-        &w.payload(json!({"agent_id": "a1", "tool_name": ASK})),
+    // outside a herdr pane a top-level call still goes ahead untouched
+    silent(&w.payload(json!({"tool_name": ASK})), None);
+}
+
+#[test]
+fn the_payload_alone_decides_outside_a_herdr_pane_too() {
+    // before the seat gate: a subagent is sent to its parent wherever it runs
+    let w = World::new();
+    let r = w.hook_in(
+        "pre-tool-use",
+        &w.payload(json!({"agent_id": "a1", "tool_name": ALERT})),
         None,
     );
+    assert_eq!(r.code, 0);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
 }

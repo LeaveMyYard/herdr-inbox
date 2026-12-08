@@ -80,8 +80,10 @@ def test_subagent_start(fake_herdr):
 
 
 def test_pre_tool_use_denies_a_subagents_inbox_call(fake_herdr):
-    for tool in ("mcp__plugin_herdr-inbox_herdr-inbox__ask_operator", "mcp__herdr-inbox__alert_operator"):
-        proc = run_hook("pre-tool-use", {"session_id": "s", "agent_id": "a1", "tool_name": tool})
+    # the payload alone decides, before the pane gate: outside a herdr pane too
+    for tool, pane in (("mcp__plugin_herdr-inbox_herdr-inbox__ask_operator", {}),
+                       ("mcp__herdr-inbox__alert_operator", {"HERDR_PANE_ID": ""})):
+        proc = run_hook("pre-tool-use", {"session_id": "s", "agent_id": "a1", "tool_name": tool}, **pane)
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout) == {"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",

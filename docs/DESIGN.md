@@ -2000,10 +2000,22 @@ Code plugin.
     with a truthy `agent_id` whose `tool_name` is one of the two tools (checked
     again in the hook) gets `permissionDecision: "deny"` with the escalation
     rule as `permissionDecisionReason`; anything else prints nothing, so a
-    top-level session's call goes ahead. It fails open like every hook. No
+    top-level session's call goes ahead. It fails open like every hook. It
+    runs before the other hooks' seat gate (herdr pane, proved terminal,
+    nested Claude): the payload alone decides, so a subagent gets the same
+    answer wherever it runs, and a top-level call costs no `hc` proof. No
     contract change: a binary of the same contract without this event prints
     nothing for it (the call goes ahead), and a binary with it under an older
     hooks.json is never asked.
+  - The transition: the rules text comes from whichever binary `scripts/launch`
+    picks, not from the plugin. Until the release binary carrying this change
+    is installed, a contract-2 binary from before it still injects the old
+    SubagentStart rules ("call `ask_operator` once…") and ignores
+    `pre-tool-use`, so subagents may still be told to use the inbox and nothing
+    refuses them. Accepted rather than a contract bump (which would run Python
+    until a matching release exists).
+  - The manual install (`docs/agent-instructions.md`) has no hooks: its
+    CLAUDE.md block is the only thing that keeps subagents out of the inbox.
   - Both are fast (no mcp/textual import; ~40 ms through `uv run`) and never
     fail the session: any error means exit 0 with no output. Outside herdr
     they print nothing.
