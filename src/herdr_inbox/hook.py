@@ -24,13 +24,18 @@ You have a non-blocking question inbox to the human operator: the `ask_operator`
 - Answers arrive later as `[inbox]` messages naming the Q ids (several can come in one message); act on them then. If one seems overdue, call check_answers.
 - After compaction or resume, call list_my_questions before asking anything new; check_answers returns answers you may have missed. If you resolve a question yourself, call withdraw_question.
 - Blocking or destructive confirmations (anything you must not do without an explicit go) still go through the normal flow: ask in chat and wait.
-- When you brief a subagent, pass this rule on: questions for the operator go through ask_operator, once, with `asked_by` set to its role, and it keeps working.
+- Subagents never use the inbox (do not tell them to); their questions come to you. Answer them, or ask the operator yourself and relay the answer (SendMessage).
 Details: skill herdr-inbox:operator-questions.
 </herdr-inbox>"""
 
 SUBAGENT_RULES = """<herdr-inbox>
-If you need a decision from the human operator and can keep working without it, call the `ask_operator` MCP tool once with a self-contained question and `asked_by` set to your role, then continue. Do not wait for the answer and do not repeat the question in your report beyond its Q-number; the answer is delivered to the main session. Blocking or destructive confirmations go back to your caller instead. Something the operator should check, with no answer needed, goes through `alert_operator` (title, message, severity; `asked_by` your role).
+The operator's inbox (ask_operator, alert_operator) is for top-level sessions only: do not call it. If you need a decision or information you cannot settle yourself, ask your parent agent: put the question in your report or final message (self-contained, with the options and your recommendation), or send it with SendMessage if you have it, and keep working on whatever does not depend on it. Something the operator should check goes to your parent the same way. If your own subagents bring you questions, answer them when you can; otherwise escalate them to your parent the same way, rephrased so your parent can decide.
 </herdr-inbox>"""
+
+
+# The PreToolUse hook's refusal of a subagent's ask_operator / alert_operator (the backstop to
+# SUBAGENT_RULES: only top-level sessions use the inbox; subagents ask their parent agent).
+SUBAGENT_DENIED = """herdr-inbox: you are a subagent, and the operator's inbox (ask_operator, alert_operator) is for top-level sessions only. Ask your parent agent instead: put the question in your report or final message (self-contained, with the options and your recommendation), or send it with SendMessage if you have it, and keep working on whatever does not depend on it. Something the operator should check goes to your parent the same way. If the question came from one of your own subagents, answer it yourself if you can; otherwise escalate it to your parent the same way, rephrased so your parent can decide."""
 
 
 # A busy or locked inbox DB must never cost the session its rules: the lookups below give
@@ -261,7 +266,39 @@ def deliver(payload: dict, liveness: bool = True) -> str | None:
         decision_trace.end(frame)
 
 
+INBOX_TOOLS = ("ask_operator", "alert_operator")
+
+
+def pre_tool_use(payload: dict) -> dict | None:
+    """The PreToolUse hook: a subagent's ask_operator / alert_operator is denied with
+    SUBAGENT_DENIED; anything else, a top-level session's call included, goes ahead (None).
+    The tool name is checked here too, under any server prefix ending in ``herdr-inbox``."""
+    name = payload.get("tool_name")
+    if not payload.get("agent_id") or not isinstance(name, str) or not name.startswith("mcp__"):
+        return None
+    server, sep, tool = name[len("mcp__"):].rpartition("__")
+    if not sep or not server.endswith("herdr-inbox") or tool not in INBOX_TOOLS:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": SUBAGENT_DENIED}}
+
+
+def _run_pre_tool_use() -> int:
+    """The PreToolUse hook, before run()'s pane gate: the payload alone decides."""
+    try:
+        raw = sys.stdin.read()
+        denied = pre_tool_use(json.loads(raw) if raw.strip() else {})
+        if denied:
+            sys.stdout.write(json.dumps(denied) + "\n")
+            sys.stdout.flush()
+    except BaseException:  # noqa: BLE001 - a hook must never break the session: the call goes ahead
+        pass
+    return 0
+
+
 def run(event: str) -> int:
+    if event == "pre-tool-use":
+        return _run_pre_tool_use()
     try:
         from .proc import nested_claude
 

@@ -8,10 +8,14 @@ pub const INSTRUCTIONS: &str = "Non-blocking question inbox for the human operat
 operator in chat whenever you can keep working. Ask once; the answer arrives later as a \
 `[inbox]` message naming the Q id. After compaction call list_my_questions \
 before asking anything. To flag something the operator should check, with no answer \
-needed, use alert_operator.";
+needed, use alert_operator. Top-level sessions only; subagents escalate to their parent \
+agent.";
 
 /// `ask_operator`.
 pub const ASK: &str = r#"Ask the human operator a question WITHOUT blocking. Returns immediately with a receipt.
+
+Top-level sessions only; subagents escalate to their parent agent instead (in their report or
+with SendMessage).
 
 Use this instead of asking in chat whenever work can continue without the answer.
 The operator answers asynchronously; the answer will arrive in this conversation as a
@@ -35,8 +39,8 @@ AskUserQuestion's:
 - `questions`: instead of `question`, up to 4 related questions in one call, each
   `{"question", "header"?, "options"?, "multi_select"?}`. The operator answers them together;
   each gets its own Q id.
-- `context`: supporting detail; `asked_by`: who is asking (e.g. "reviewer PR 42") when you are
-  a subagent or one of several roles.
+- `context`: supporting detail; `asked_by`: who is asking (e.g. "reviewer PR 42") when this
+  session plays one of several roles.
 Each answer is one line: the picked label(s), notes in parentheses, or the free text. Answers
 the operator submits together arrive in one `[inbox]` message."#;
 
@@ -49,7 +53,8 @@ and instead of stopping to wait. It shows in the operator's inbox popup and as a
 notification, and counts in this tab's ❓ badge, until the operator acknowledges it.
 Nothing is typed back; check_answers reports acknowledged alerts. Use ask_operator instead
 when you need a decision or information. `severity`: info | warning | urgent. Raise one alert
-per issue; call withdraw_alert if it resolves itself."#;
+per issue; call withdraw_alert if it resolves itself. Top-level sessions only; subagents escalate
+to their parent agent."#;
 
 /// `withdraw_alert` (a docstring).
 pub const WITHDRAW_ALERT: &str =

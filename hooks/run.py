@@ -64,8 +64,8 @@ def _via_uv(event, payload):
 
 def main(argv):
     try:
-        if len(argv) != 1 or argv[0] not in ("session-start", "subagent-start", "post-tool-batch", "stop",
-                                             "rewake-watch"):
+        if len(argv) != 1 or argv[0] not in ("session-start", "subagent-start", "pre-tool-use",
+                                             "post-tool-batch", "stop", "rewake-watch"):
             return 0
         if tuple(sys.version_info[:2]) < MIN_PYTHON:
             if argv[0] == "rewake-watch":

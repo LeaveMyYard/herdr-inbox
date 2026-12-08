@@ -484,7 +484,8 @@ Installing and updating download the plugin from GitHub and its Python dependenc
 - herdr has no compare-and-set rename, so a tab rename of yours landing in the few milliseconds
   between our read and our rename is overwritten.
 - If a pane moves to another tab, the old tab's prefix is refreshed at the next `sync-tokens`.
-- Subagents are not identified (use `asked_by`), and answers go to the main session's pane.
+- Only top-level sessions use the inbox. Subagents ask their parent agent instead (a PreToolUse hook
+  refuses their `ask_operator` / `alert_operator`), and answers go to the main session's pane.
 - Outside herdr, or from a `claude` nested inside an agent's pane, nothing is filed and the agent
   is told to ask in chat.
 - No blocking questions, remote or mobile answering, or multi-machine sync.

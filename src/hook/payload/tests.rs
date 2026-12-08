@@ -12,7 +12,8 @@ fn a_payload_is_read_as_python_reads_its_dict() {
             session_id: Some("s".into()),
             transcript_path: Some("/t".into()),
             source: Some("resume".into()),
-            agent_id: true
+            agent_id: true,
+            tool_name: None,
         }
     );
     for falsy in ["null", "\"\"", "0", "false", "[]", "{}"] {
