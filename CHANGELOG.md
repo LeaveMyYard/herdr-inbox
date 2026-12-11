@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0
+## Unreleased
 
 - **Fix (core delivery): an answer reaches a herdr-app terminal that stays `working`**. A Claude Code
   session whose turn ended "✻ Waiting for 3 background agents to finish" reports `working` for as long
@@ -25,6 +25,8 @@
   hook-sent row is never claimed for typing, and typing looks in the transcript first. The decision
   table (`decisions.json`) is captured again for the new lookup. docs/DESIGN.md, "Hook delivery to busy
   Claude sessions".
+## 0.11.0
+
 - **Subagents ask their parent, not the operator**. The inbox is for top-level sessions only:
   deep subagents' questions were full of their own jargon, and their parent usually knows the
   answer or can ask in the operator's terms. The SubagentStart rules now tell a subagent to put its
