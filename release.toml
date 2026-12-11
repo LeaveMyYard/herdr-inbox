@@ -1,0 +1,9 @@
+# The release installs and updates fetch (plan §4). Written by .github/workflows/release.yml
+# (tools/release_manifest.py) after the release was published: never edit by hand.
+tag = "v0.11.0"
+
+[sha256]
+x86_64-unknown-linux-musl = "559f35697f95b15d3a6d53ee9235143c2a10bc6c8b0ef768ded2600eeee99694"
+aarch64-unknown-linux-musl = "b85e2660f4328b910e98b6a44d6072921c8fc49179047b231ddc4f1b66d7fbb6"
+x86_64-apple-darwin = "117a4e21f26a709d6b1de173f1140d26e15891ffea404907950d2716e6e58921"
+aarch64-apple-darwin = "89790fab1d4d9366e3862cd253c0cfd5ca6febf186b000c3a89838a3fdc84c8d"
