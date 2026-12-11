@@ -1116,6 +1116,9 @@ fn a_bad_read_after_a_working_grace_carries_its_clock() {
         error.starts_with("pending: waiting: cannot read"),
         "{error}"
     );
-    assert!(!world.clock_younger_than(15), "the grace's clock, not a new one");
+    assert!(
+        !world.clock_younger_than(15),
+        "the grace's clock, not a new one"
+    );
     assert!(world.clock_younger_than(25));
 }
