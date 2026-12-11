@@ -847,9 +847,21 @@ with 0.9.0 whose hooks stop firing still gets 0.8's busy rules: the plugin updat
 disabled mid-session (its hook commands point at the old root and fail silently), no
 `PostToolBatch` in that Claude Code, or herdr misreporting an idle session as working. So
 does a turn whose tool call outlasts `HOOK_LIVE`. The row stays pending
-(`busy: delivered at the agent's next tool call or turn end`); there is no busy grace and no
-busy typing. `idle`/`done` still type (no hook fires in an idle session). `unknown` keeps
-0.8's rules. The operator's "Send now" still types.
+(`busy: delivered at the agent's next tool call or turn end`) for the busy grace, on the
+grace's own clock (`pending_since`, from the first busy moment); past it the answer falls
+through to 0.8's busy rules and is typed, as any busy answer past the grace.
+`idle`/`done` still type (no hook fires in an idle session). `unknown` keeps 0.8's rules. The
+operator's "Send now" still types.
+
+*The bound (fix, 2026-12-11).* Until then the hook's wait had no bound but `HOOK_LIVE`. A session
+waiting on background agents ("✻ Waiting for 3 background agents to finish", probe 3) reports
+`working` with no tool call and no turn end to come, so its answer waited until the hook's stamp
+was 10 minutes old (live: about 2 minutes, by when the hook last fired). Bounding the wait by the
+grace keeps one copy: the hook claims before it sends and skips a row the worker holds, a hook-sent
+row has `delivered_at` and is never claimed for typing, and typing looks in the transcript first, so
+an answer the hook carried during the grace is never typed again ("Once and only once" below). A turn
+whose tool call outlasts the grace is typed into: Claude Code queues the text until the tool ends
+(probe 2), when the hook would have carried it anyway.
 
 **Idle sessions (next: asyncRewake, review L3).** Waking an idle session to take its answer
 keystroke-free must use the same liveness gate as the busy rule. The worker leaves an idle

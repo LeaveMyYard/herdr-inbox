@@ -2,6 +2,15 @@
 
 ## 0.11.0
 
+- **Fix: a live hook holds a working session's answer only for the busy grace** (Python and Rust). A
+  working session whose delivery hook fired in the last 10 minutes waited for that hook with no other
+  bound, though a session waiting on background agents makes no tool call and ends no turn: the answer
+  waited until the hook's stamp was 10 minutes old. The hook's wait now runs on the busy grace's clock
+  (20 s from the first busy moment), then the answer is typed as any busy answer past the grace. An
+  answer the hook carried in that time is never typed again: the hook claims before it sends, a
+  hook-sent row is never claimed for typing, and typing looks in the transcript first. The decision
+  table (`decisions.json`) is captured again for the new lookup. docs/DESIGN.md, "Hook delivery to busy
+  Claude sessions".
 - **Subagents ask their parent, not the operator**. The inbox is for top-level sessions only:
   deep subagents' questions were full of their own jargon, and their parent usually knows the
   answer or can ask in the operator's terms. The SubagentStart rules now tell a subagent to put its

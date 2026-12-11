@@ -5,8 +5,8 @@
 //! `service.older_error`'s output for the same arguments.
 
 use inbox_core::deliver::{
-    Agent, Composer, Landing, Look, Mode, NOT_VERIFIED, OPERATOR_IN_PANE, Outcome, Prompted,
-    Waiting, decide, older_error,
+    Agent, Composer, HOOK_WAIT, Landing, Look, Mode, NOT_VERIFIED, OPERATOR_IN_PANE, Outcome,
+    Prompted, Waiting, decide, older_error,
 };
 
 const ASKER: &str = "aaaaaaaa-2222-4000-8000-00000000000a";
@@ -37,6 +37,12 @@ struct Fake {
     prompted: usize,
     /// One message per answer (a long answer's reference, batches split by the cap).
     split: bool,
+    /// The agent's status (`idle` by default).
+    status: &'static str,
+    /// Its session's hook fired recently.
+    hook_live: bool,
+    /// The answer has been pending for less than the busy grace.
+    within_grace: bool,
     /// (answer, outcome) as [`Look::record`] got them, and the prompts typed by then.
     recorded: Vec<(i64, Outcome, usize)>,
 }
@@ -58,6 +64,9 @@ impl Default for Fake {
             },
             prompted: 0,
             split: false,
+            status: "idle",
+            hook_live: false,
+            within_grace: false,
             recorded: Vec::new(),
         }
     }
@@ -68,7 +77,10 @@ impl Look for Fake {
         true
     }
     fn agent(&mut self) -> Option<Agent> {
-        Some(agent(LIVE))
+        Some(Agent {
+            status: self.status.into(),
+            ..agent(LIVE)
+        })
     }
     fn moved_elsewhere(&mut self, _: i64) -> bool {
         false
@@ -86,13 +98,13 @@ impl Look for Fake {
         0
     }
     fn hook_live(&mut self) -> bool {
-        false
+        self.hook_live
     }
     fn busy_attempts(&mut self, _: i64) -> i64 {
         0
     }
     fn within_busy_grace(&mut self, _: i64) -> bool {
-        false
+        self.within_grace
     }
     fn panel_focused(&mut self) -> bool {
         false
@@ -367,4 +379,34 @@ fn an_agent_that_could_not_be_read_waits_and_counts_no_try() {
     }];
     let got = decide(Some("t3"), &waiting, Mode::default(), &mut look);
     assert_eq!(got, [(1, Outcome::Pending("waiting: cannot read".into()))]);
+}
+
+/// A working session whose hook is live waits for that hook only for the busy
+/// grace. Live 2026-12-11: Claude Code "✻ Waiting for 3 background agents to
+/// finish" reports `working` with no tool call or turn end to come, so an
+/// unbounded hook wait held the answer until the hook went stale (10 min).
+#[test]
+fn a_live_hook_holds_a_working_agents_answer_only_for_the_busy_grace() {
+    let mut within = Fake {
+        status: "working",
+        hook_live: true,
+        within_grace: true,
+        ..Fake::default()
+    };
+    assert_eq!(one(&mut within, true), Outcome::Pending(HOOK_WAIT.into()));
+    assert_eq!(within.prompted, 0);
+    let mut past = Fake {
+        status: "working",
+        hook_live: true,
+        again: Some(Agent {
+            status: "working".into(),
+            ..agent(LIVE)
+        }),
+        ..Fake::default()
+    };
+    assert_eq!(one(&mut past, true), Outcome::Delivered { ack: true });
+    assert_eq!(
+        past.prompted, 1,
+        "typed once, as any busy answer past the grace"
+    );
 }
