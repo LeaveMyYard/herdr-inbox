@@ -176,10 +176,12 @@ fn before_typing<'a>(
         }
     }
     if status == "working" && !mode.force && look.hook_live() {
-        // its own hook carries the answer, unless it missed it twice
+        // its own hook carries the answer, unless it missed it twice, for the busy
+        // grace: a session waiting on background agents reports `working` with no
+        // tool call or turn end to come, so past the grace it is typed as below
         let mut rest = Vec::new();
         for q in ours {
-            if look.hook_misses(q.id) < MAX_HOOK_MISSES {
+            if look.hook_misses(q.id) < MAX_HOOK_MISSES && look.within_busy_grace(q.id) {
                 out.insert(look, q.id, Outcome::Pending(HOOK_WAIT.into()));
             } else {
                 rest.push(q);

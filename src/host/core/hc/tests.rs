@@ -129,7 +129,7 @@ fn recording(dir: &Path, code: i32, socket: PathBuf) -> Cli {
 }
 
 #[test]
-fn send_always_asks_for_idle_and_has_no_way_to_force() {
+fn an_idle_send_asks_for_idle_and_has_no_way_to_force() {
     let dir = tempfile::tempdir().unwrap();
     let (socket, _core) = core(dir.path());
     let hc = recording(dir.path(), 0, socket.clone());
@@ -245,7 +245,7 @@ fn hc_is_told_which_socket_was_tried() {
 
 #[test]
 fn only_done_is_a_plain_send_and_nothing_says_force() {
-    for status in ["idle", "working", "error", "blocked", "None"] {
+    for status in ["idle", "error", "blocked", "None"] {
         assert_eq!(
             send_args("t3", "x", status),
             ["send", "--json", "--if", "idle", "t3", "--", "x"]
@@ -254,6 +254,16 @@ fn only_done_is_a_plain_send_and_nothing_says_force() {
     assert_eq!(
         send_args("t3", "x", "done"),
         ["send", "--json", "t3", "--", "x"]
+    );
+}
+
+/// Past the busy grace a working terminal is typed into, as a pane is, and only
+/// while it still works: a turn that ended or a dialog meanwhile is `hc`'s to refuse.
+#[test]
+fn a_working_terminal_is_sent_to_only_while_it_still_works() {
+    assert_eq!(
+        send_args("t3", "x", "working"),
+        ["send", "--json", "--if", "working", "t3", "--", "x"]
     );
 }
 

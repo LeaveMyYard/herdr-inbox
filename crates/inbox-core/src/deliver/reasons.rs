@@ -39,6 +39,9 @@ pub const NOT_VERIFIED: &str =
 pub const TERMINAL_UNREAD: &str = "waiting: cannot read the agent's terminal";
 /// Prefix of `waiting: the terminal reports <status>, and hc types only at idle`.
 pub const NOT_IDLE: &str = "waiting: the terminal reports";
+/// A terminal typed `--if working` past the busy grace left `working` before the
+/// send: nothing was typed, and the next pass looks again.
+pub const LEFT_WORKING: &str = "waiting: the terminal left working before the send";
 /// Prefix of an answer no core terminal could take for too long: shown as not
 /// delivered, and no longer retried by itself. A hook, the watcher or
 /// `check_answers` can still bring it.

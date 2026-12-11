@@ -143,17 +143,34 @@ def past_grace(store, qid):
     store.db.execute("UPDATE question_ext SET pending_since = ? WHERE id = ?", (st.now(-st.timedelta(minutes=5)), qid))
 
 
-def test_the_worker_never_types_into_a_working_session_whose_hook_is_live(store, fake_herdr, monkeypatch, tpath):
+def test_the_worker_leaves_a_working_session_whose_hook_is_live_to_that_hook_within_the_grace(
+        store, fake_herdr, monkeypatch, tpath):
     run_hook("post-tool-batch", payload(tpath))  # the hook fired (nothing to deliver yet)
     qid = answered_busy(store, monkeypatch)
-    past_grace(store, qid)
     monkeypatch.setenv("FAKE_HERDR_SESSION", "aaaaaaaa-0000-4000-8000-00000000000a")
     worker.tick(store)
     assert not fake_herdr.calls_of("agent", "prompt")
-    assert "next tool call or turn end" in store.get(qid).delivery_error
+    assert store.get(qid).delivery_error == f"pending: {service.HOOK_WAIT}"
     monkeypatch.setenv("FAKE_HERDR_STATUS", "idle")  # at rest: typing, as before
     worker.tick(store)
     assert fake_herdr.calls_of("agent", "prompt")
+
+
+def test_a_working_session_with_a_live_hook_and_no_tool_call_to_come_is_typed_past_the_grace(
+        store, fake_herdr, monkeypatch, tpath):
+    """Live 2026-12-11: "✻ Waiting for 3 background agents to finish" reports working, its
+    hook fired minutes ago and fires no more until the agents end. The hook's wait is the
+    busy grace, counted from the first busy moment; then the answer is typed (once)."""
+    run_hook("post-tool-batch", payload(tpath))
+    qid = answered_busy(store, monkeypatch)
+    assert store.get(qid).delivery_error == f"pending: {service.HOOK_WAIT}"
+    assert store.get_pending_since(qid)  # the hook's wait runs on the busy grace's clock
+    past_grace(store, qid)
+    monkeypatch.setenv("FAKE_HERDR_SESSION", "aaaaaaaa-0000-4000-8000-00000000000a")
+    monkeypatch.setattr(service, "VERIFY_SECONDS", 0.0)
+    worker.tick(store)
+    assert len(fake_herdr.calls_of("agent", "prompt")) == 1
+    assert "next tool call or turn end" not in (store.get(qid).delivery_error or "")
 
 
 @pytest.mark.parametrize("fired", [False, True])

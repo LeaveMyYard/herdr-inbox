@@ -501,9 +501,13 @@ def deliver_batch(store: Store, qs: list[Question], retry: bool = False, force: 
                 if not ours:
                     continue
             if status == "working" and not force and _obs(frame, "hook_live", store.hook_live(agent["session_id"], HOOK_LIVE)):
-                # its own hook carries the answer at the next tool batch or turn end: never type
-                # into a working Claude that has it (answers its hook missed twice fall through)
-                hooked = [q for q in ours if _obs(frame, "hook_misses", store.hook_misses(q.id), [q.id]) < MAX_HOOK_MISSES]
+                # its own hook carries the answer at the next tool batch or turn end: no typing
+                # into a working Claude that has it for the busy grace (answers its hook missed
+                # twice fall through). A session waiting on background agents ("✻ Waiting for 3
+                # background agents to finish") reports working with no tool call or turn end
+                # to come: past the grace it is typed as any busy answer (live 2026-12-11)
+                hooked = [q for q in ours if _obs(frame, "hook_misses", store.hook_misses(q.id), [q.id]) < MAX_HOOK_MISSES
+                          and _obs(frame, "within_busy_grace", _busy_for(store, q.id) < BUSY_GRACE, [q.id])]
                 for q in hooked:
                     store.set_pending(q.id, claims[q.id], HOOK_WAIT)
                 ours = [q for q in ours if q not in hooked]

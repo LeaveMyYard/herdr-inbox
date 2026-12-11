@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- **Fix (core delivery): an answer reaches a herdr-app terminal that stays `working`**. A Claude Code
+  session whose turn ended "✻ Waiting for 3 background agents to finish" reports `working` for as long
+  as they run, has no hook to come, and takes typed input. Its answer sat at `busy: the agent is
+  working` for hours: each pass stopped the busy grace's clock (`pending_since`), which then read as 0 s
+  waited, so the grace never ran out. A working terminal's busy waits (the grace, the hook's wait, the
+  wait for idle after a busy miss) now leave their clock running, and past the grace a working terminal
+  is typed into as a pane is, with `hc send --if working`: a turn that ended or a dialog that came after
+  the last look types nothing (`waiting: the terminal left working before the send`, no attempt). Until
+  now a working terminal was sent `--if idle`, which refused. A terminal the decision saw at rest and
+  that started a turn by the send is still sent `--if idle`. The grace and the strand rule share the
+  clock: the grace counts on any time already waited, and a wait with no end in sight right after a busy
+  wait (a bad read, `error`, a refused send) carries the clock on, capped at the grace, so nothing that
+  comes and goes holds the answer back, and it still strands only after about 5 minutes of its own. A working terminal never strands. docs/DESIGN.md, "Core
+  delivery".
+- **Fix: a live hook holds a working session's answer only for the busy grace** (Python and Rust). A
+  working session whose delivery hook fired in the last 10 minutes waited for that hook with no other
+  bound, though a session waiting on background agents makes no tool call and ends no turn: the answer
+  waited until the hook's stamp was 10 minutes old. The hook's wait now runs on the busy grace's clock
+  (20 s from the first busy moment), then the answer is typed as any busy answer past the grace. An
+  answer the hook carried in that time is never typed again: the hook claims before it sends, a
+  hook-sent row is never claimed for typing, and typing looks in the transcript first. The decision
+  table (`decisions.json`) is captured again for the new lookup. docs/DESIGN.md, "Hook delivery to busy
+  Claude sessions".
 ## 0.11.0
 
 - **Subagents ask their parent, not the operator**. The inbox is for top-level sessions only:

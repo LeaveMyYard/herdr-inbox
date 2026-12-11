@@ -284,7 +284,39 @@
   },
   {
    "name": "working-past-grace",
-   "about": "Working past the grace: a pane would be typed into; hc refuses a terminal that is not idle.",
+   "about": "Working past the grace: typed `--if working`, as a pane is typed into while its agent works. Claude Code waiting on background agents reports working for as long as they run and takes typed input (live 2026-12-11). Typed once, seen in the conversation.",
+   "world": {
+    "hc": "live",
+    "status": "working",
+    "foreground": "claude",
+    "record": "asker",
+    "screen": "labelled_empty",
+    "hook_live": false,
+    "watched": false,
+    "pending_for": 60,
+    "landed_before": false,
+    "at_send": null,
+    "lands": true,
+    "twin": false,
+    "elsewhere": null,
+    "answered_ago": 0
+   },
+   "mode": {
+    "retry": true,
+    "force": false
+   },
+   "typed": 1,
+   "tried": 1,
+   "after": {
+    "state": "delivered",
+    "verified": true,
+    "acknowledged": true,
+    "attempts": 0
+   }
+  },
+  {
+   "name": "working-left-at-the-send",
+   "about": "Working past the grace, but the turn ended or a dialog came before the send: `--if working` refuses, nothing typed, no attempt.",
    "world": {
     "hc": "live",
     "status": "working",
@@ -309,7 +341,7 @@
    "tried": 1,
    "after": {
     "state": "pending",
-    "reason": "waiting: the terminal reports working, and hc types only at idle",
+    "reason": "waiting: the terminal left working before the send",
     "attempts": 0
    }
   },
@@ -341,6 +373,38 @@
    "after": {
     "state": "pending",
     "reason": "busy: delivered at the agent's next tool call or turn end",
+    "attempts": 0
+   }
+  },
+  {
+   "name": "working-with-a-live-hook-past-grace",
+   "about": "Working with its hook alive, past the grace: the hook had its chance (no tool call or turn end came, as while Claude Code waits on background agents), so it is typed `--if working`, once.",
+   "world": {
+    "hc": "live",
+    "status": "working",
+    "foreground": "claude",
+    "record": "asker",
+    "screen": "labelled_empty",
+    "hook_live": true,
+    "watched": false,
+    "pending_for": 60,
+    "landed_before": false,
+    "at_send": null,
+    "lands": true,
+    "twin": false,
+    "elsewhere": null,
+    "answered_ago": 0
+   },
+   "mode": {
+    "retry": true,
+    "force": false
+   },
+   "typed": 1,
+   "tried": 1,
+   "after": {
+    "state": "delivered",
+    "verified": true,
+    "acknowledged": true,
     "attempts": 0
    }
   },
@@ -1165,6 +1229,7 @@
     "hook_live": false,
     "watched": false,
     "pending_for": 600,
+    "pending_reason": "waiting: the terminal reports error, and hc types only at idle",
     "landed_before": false,
     "at_send": "not_idle",
     "lands": true,
@@ -1196,6 +1261,7 @@
     "hook_live": false,
     "watched": false,
     "pending_for": 600,
+    "pending_reason": "waiting: cannot read the agent's terminal (Claude Code keeps no record of this process)",
     "landed_before": false,
     "at_send": null,
     "lands": true,
@@ -1217,7 +1283,7 @@
   },
   {
    "name": "working-is-not-stranded",
-   "about": "Working past the bound still has its Stop hook to come.",
+   "about": "Working past the bound: `--if working` refused only because it left working at the send. It waits, never strands.",
    "world": {
     "hc": "live",
     "status": "working",
@@ -1242,7 +1308,7 @@
    "tried": 1,
    "after": {
     "state": "pending",
-    "reason": "waiting: the terminal reports working, and hc types only at idle",
+    "reason": "waiting: the terminal left working before the send",
     "attempts": 0
    }
   },

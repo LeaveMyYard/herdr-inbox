@@ -21,8 +21,11 @@ an old Python process meets).
   record them. `delivery::terminal`'s tests replay `rows` over the real pass and store with a scripted
   `hc`, and `tests/test_core_rows.py` the `python` row. In `world`: `hc` (`live`, `gone`, `finished`,
   `down`), `status`, `foreground`, `record`, `screen` (a `read-0.1.18` name), `twin`, `elsewhere` (other
-  terminals: t4 and t5 run the asker's conversation, t6 another), `answered_ago` in seconds, and `at_send`,
-  what happens after the last look. `tried` counts sends made and `typed` the ones `hc` took.
+  terminals: t4 and t5 run the asker's conversation, t6 another), `answered_ago` in seconds,
+  `pending_for` (the row has waited that many seconds, on `pending_reason`, by default the busy grace's
+  `busy: the agent is working`), and `at_send`, what happens after the last look. The scripted `hc`
+  refuses a send whose `--if` word is not the terminal's status, as the real one does. `tried` counts
+  sends made and `typed` the ones `hc` took.
 - `composer/*.ansi`: Claude Code input boxes as `herdr pane read` returns them (empty, drafts,
   chips, wrapped text), captured from real panes; the fake herdr in `tests/conftest.py` serves them.
 - `radar/*.block.toml`: herdr-radar's own output, produced by `radar/generate.js`
