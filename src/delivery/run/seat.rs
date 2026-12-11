@@ -171,11 +171,18 @@ impl PaneLook<'_, '_> {
         if let Some(reason) = before.agent.held_by(screen_box(&*self.ctx, &self.pane)) {
             return Prompted::Refused(reason.into());
         }
+        // `--if working` only past the grace the decision gave a working terminal: a
+        // turn begun since its look gets `--if idle`, which `hc` refuses there
+        let at = if status == "working" && before.agent.status != "working" {
+            "idle"
+        } else {
+            status.as_str()
+        };
         let text = Sanitized::new(text);
-        match self.ctx.core.send(&self.pane, text.as_str(), &status) {
+        match self.ctx.core.send(&self.pane, text.as_str(), at) {
             Sent::Typed => Prompted::Sent,
             Sent::Blocked => Prompted::Refused(BLOCKED_WAIT.into()),
-            Sent::NotIdle if if_word(&status) == Some("working") => {
+            Sent::NotIdle if if_word(at) == Some("working") => {
                 Prompted::Refused(LEFT_WORKING.into())
             }
             Sent::NotIdle => Prompted::Refused(not_idle(&status)),

@@ -24,7 +24,7 @@ use crate::claude::Transcripts;
 use crate::delivery::run::{BUSY_GRACE, Ctx, Unreadable, deliver_batch};
 use crate::delivery::terminal::{Hosted, Seen, Terminals};
 use crate::host::core::Machine;
-use crate::host::core::hc::{Hc, NO_TERMINAL, Sent};
+use crate::host::core::hc::{Hc, NO_TERMINAL, Sent, if_word};
 use crate::host::core::record::{Other, Record};
 use crate::store::candidates::has_candidates;
 use crate::store::hosts::{CORE_SERVER, CoreSeat};
@@ -128,12 +128,28 @@ impl Hc for Hc1 {
     fn send(&self, address: &str, text: &str, status: &str) -> Sent {
         assert_eq!(address, "t3");
         *self.tried.lock().unwrap() += 1;
-        self.sent_at.lock().unwrap().push(status.to_owned());
+        // `hc send --if <word>` as the real one takes it: the word, or a plain send
+        let word = if_word(status);
+        self.sent_at
+            .lock()
+            .unwrap()
+            .push(word.unwrap_or("plain").to_owned());
         match self.world["at_send"].as_str() {
             Some("blocked") => return Sent::Blocked,
             Some("not_idle") => return Sent::NotIdle,
             Some("gone") => return Sent::Gone,
             _ => {}
+        }
+        // the terminal's status now, as the last `get` gave it: `hc` refuses a
+        // send whose `--if` word is not it
+        let started = self.world["at_send"] == "started" && self.looks.load(Ordering::Relaxed) > 1;
+        let now = if started {
+            "working"
+        } else {
+            self.world["status"].as_str().unwrap_or("None")
+        };
+        if word.is_some_and(|w| w != now) {
+            return Sent::NotIdle;
         }
         self.typed.lock().unwrap().push(text.to_owned());
         if self.world["lands"] == true {
@@ -283,7 +299,11 @@ impl World {
         }
         if let Some(secs) = w["pending_for"].as_i64() {
             let since = crate::clock::now_minus(Duration::from_secs(secs as u64));
-            let error = "pending: busy: the agent is working";
+            // the wait the clock belongs to: the busy grace's unless the row says
+            let reason = w["pending_reason"]
+                .as_str()
+                .unwrap_or("busy: the agent is working");
+            let error = format!("pending: {reason}");
             db.execute(
                 "UPDATE questions SET delivery_error = ? WHERE id = ?",
                 (error, self.id),
@@ -756,7 +776,14 @@ fn a_turn_seen_on_the_last_look_goes_back_to_if_idle() {
     let world = World::new(&w);
     let hosted = world.hosted(&w);
     world.pass(&hosted, Mode::default());
-    assert_eq!(*hosted.hc.sent_at.lock().unwrap(), ["working"]);
+    // the decision saw `done` and gave no grace: `--if working` would type into
+    // the turn that just began
+    assert_eq!(*hosted.hc.sent_at.lock().unwrap(), ["idle"]);
+    assert!(hosted.hc.typed.lock().unwrap().is_empty());
+    assert_eq!(
+        world.question().delivery_error.unwrap(),
+        "pending: waiting: the terminal reports working, and hc types only at idle"
+    );
 }
 
 /// The review of #146 round 2, L1: a long working stretch, then one bad read.
@@ -903,4 +930,125 @@ fn a_refusal_past_the_grace_stops_its_clock() {
     let hosted = world.hosted(&row["world"]);
     world.pass(&hosted, mode_of(&row));
     assert_eq!(world.store.pending_since(world.id).unwrap(), None);
+}
+
+impl World {
+    /// The row waits for idle after its busy miss, on a clock `ago` old.
+    fn waiting_for_idle(&self, ago: Duration) {
+        let db = self.store.db();
+        let error = format!("pending: {}", inbox_core::deliver::BUSY_WAIT_IDLE);
+        db.execute(
+            "UPDATE questions SET delivery_error = ? WHERE id = ?",
+            (error, self.id),
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE question_ext SET busy_attempts = 1, pending_since = ? WHERE id = ?",
+            (crate::clock::now_minus(ago), self.id),
+        )
+        .unwrap();
+    }
+
+    /// The clock started within the last `secs` seconds.
+    fn clock_younger_than(&self, secs: u64) -> bool {
+        let since = self.store.pending_since(self.id).unwrap().unwrap();
+        since > crate::clock::now_minus(Duration::from_secs(secs))
+    }
+}
+
+/// A terminal that could not be read leaves its wait's clock behind, and the grace
+/// counts from the first busy pass after it, not from that wait: the live hook
+/// keeps its grace, and nothing is typed into the working agent at once (review of
+/// the busy-grace fix, finding 1). Past its own grace it is typed, once.
+fn a_wait_with_no_end_lends_the_grace_no_time(hook_live: bool, reason: &str) {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("working");
+    w["hook_live"] = json!(hook_live);
+    let mut unread = w.clone();
+    unread["record"] = json!("missing");
+    let world = World::new(&w);
+    world.pass(&world.hosted(&unread), Mode::default());
+    let error = world.question().delivery_error.unwrap();
+    assert!(
+        error.starts_with("pending: waiting: cannot read"),
+        "{error}"
+    );
+    world.age_clock(Duration::from_secs(60));
+    let hosted = world.hosted(&w);
+    world.pass(&hosted, Mode::default());
+    assert_eq!(*hosted.hc.tried.lock().unwrap(), 0, "the grace starts now");
+    let error = world.question().delivery_error.unwrap();
+    assert_eq!(error, format!("pending: {reason}"));
+    assert!(world.clock_younger_than(5), "the grace's own clock");
+    world.pass(&hosted, Mode::default());
+    assert_eq!(*hosted.hc.tried.lock().unwrap(), 0, "still within it");
+    world.age_clock(BUSY_GRACE + Duration::from_secs(1));
+    world.pass(&hosted, Mode::default());
+    assert_eq!(*hosted.hc.sent_at.lock().unwrap(), ["working"]);
+    assert_eq!(world.state()["state"], "delivered");
+}
+
+#[test]
+fn an_unread_terminal_that_turns_out_working_gets_a_grace_of_its_own() {
+    a_wait_with_no_end_lends_the_grace_no_time(false, "busy: the agent is working");
+}
+
+#[test]
+fn an_unread_terminal_that_turns_out_working_leaves_its_hook_the_grace() {
+    a_wait_with_no_end_lends_the_grace_no_time(true, inbox_core::deliver::HOOK_WAIT);
+}
+
+/// Its busy miss spent, a working terminal's answer waits for idle pass after
+/// pass, as a pane's does: the clock runs on, so the hook's wait, which the grace
+/// bounds, does not come back every grace (review finding 2).
+#[test]
+fn a_working_answer_waiting_for_idle_stays_so() {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("working");
+    w["hook_live"] = json!(true);
+    let world = World::new(&w);
+    world.waiting_for_idle(Duration::from_secs(60));
+    let hosted = world.hosted(&w);
+    let waiting = format!("pending: {}", inbox_core::deliver::BUSY_WAIT_IDLE);
+    for _ in 0..3 {
+        world.pass(&hosted, Mode::default());
+        assert_eq!(world.question().delivery_error.unwrap(), waiting);
+    }
+    assert_eq!(*hosted.hc.tried.lock().unwrap(), 0);
+}
+
+/// A working terminal's busy wait lends no time to a wait with no end after it:
+/// an hour waiting for idle, then one bad read, strands nothing, and the bad read
+/// starts a clock of its own (review finding 4).
+#[test]
+fn a_long_wait_for_idle_then_a_bad_read_does_not_strand() {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("working");
+    w["record"] = json!("missing");
+    let world = World::new(&w);
+    world.waiting_for_idle(Duration::from_secs(3600));
+    world.pass(&world.hosted(&w), Mode::default());
+    let error = world.question().delivery_error.unwrap();
+    assert!(
+        error.starts_with("pending: waiting: cannot read"),
+        "{error}"
+    );
+    assert!(world.clock_younger_than(5));
+}
+
+/// The same after most of a working grace: the bad read's wait is 300 s of its own.
+#[test]
+fn a_bad_read_after_a_working_grace_starts_its_own_clock() {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("working");
+    w["pending_for"] = json!(19);
+    w["record"] = json!("missing");
+    let world = World::new(&w);
+    world.pass(&world.hosted(&w), Mode::default());
+    let error = world.question().delivery_error.unwrap();
+    assert!(
+        error.starts_with("pending: waiting: cannot read"),
+        "{error}"
+    );
+    assert!(world.clock_younger_than(5));
 }

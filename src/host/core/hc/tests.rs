@@ -129,7 +129,7 @@ fn recording(dir: &Path, code: i32, socket: PathBuf) -> Cli {
 }
 
 #[test]
-fn send_always_asks_for_idle_and_has_no_way_to_force() {
+fn an_idle_send_asks_for_idle_and_has_no_way_to_force() {
     let dir = tempfile::tempdir().unwrap();
     let (socket, _core) = core(dir.path());
     let hc = recording(dir.path(), 0, socket.clone());

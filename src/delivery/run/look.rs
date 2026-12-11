@@ -201,6 +201,9 @@ impl inbox_core::deliver::Look for PaneLook<'_, '_> {
         self.ok(n)
     }
     fn within_busy_grace(&mut self, id: i64) -> bool {
+        if !self.on_grace_clock(id) {
+            return true; // the grace starts at this pass
+        }
         // Python `_busy_for(...) < BUSY_GRACE`: never pending counts as 0 s
         let since = self.ctx.store.pending_since(id);
         self.ok(since)

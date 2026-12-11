@@ -1419,10 +1419,16 @@ row is one more attempt under the normal rules.
   **The grace's clock.** The grace counts from `pending_since`, the clock the strand rule shares. A pass
   that left a working terminal waiting stopped that clock, and a stopped clock reads as 0 s waited, so the
   grace never ran out: the row sat at `busy: the agent is working` with `pending_since` NULL and no try,
-  forever. A working pass of the grace (`busy: the agent is working`, or the hook's wait) now leaves the
-  clock running. Only a clock younger than the grace gets there, and past the grace the pass types, so it
-  strands nothing. A wait with no end in sight right after it takes the clock on, and strands at most the
-  grace and a pass early.
+  forever. A working terminal's busy wait (`busy: the agent is working`, the hook's wait, or the wait for
+  idle after a busy miss) now leaves the clock running. The two share the clock, never its time. The grace
+  counts only on a clock a busy pass started (the row's reason before the pass is a `busy:` one): after a
+  wait for a terminal that could not be read, or a refused send, the grace starts at the first working
+  pass, from the first busy moment as everywhere else, so the hook keeps its grace and nothing is typed
+  into the working agent at once. A wait with no end in sight right after a working terminal's busy wait
+  starts the clock afresh, so it strands after `STRAND_AFTER` of its own. `busy: the agent is error` is
+  the exception on both sides: its grace and the refusals after it are one wait with no end, on one clock.
+  The send is `--if working` only when the decision's look saw `working` and gave it the grace: a terminal
+  seen at rest that started a turn by the last look is sent `--if idle`, which `hc` refuses.
 - **`done`.** Claude Code 2.1.319 reports `done` after a finished turn, until the next one. `idle` is
   a fresh session or an interrupted turn, and a turn interrupted before any output puts the prompt back
   in the box, which reads as a draft. `hc send --if` knows `idle` and `working` only. So at `done` the
@@ -1439,9 +1445,10 @@ row is one more attempt under the normal rules.
   attempt: ⚠ in the popup and the feed, with `auto_retry` false, and out of the worker's listing, so it
   costs no more `hc` runs. Its hook, its watcher, `check_answers` and Retry can still bring it. A working
   terminal is typed into past the grace, and a draft or a dialog has a person to clear them: those stay
-  pending, with their reason showing. The clock is `pending_since`: the first such pass starts it and any other
-  pass stops it, so one bad read after a long working stretch strands nothing. A twin waits off the clock: a
-  person ends one copy, as with a draft. A Retry stops the clock too.
+  pending, with their reason showing. The clock is `pending_since`: the first such pass starts it, a working
+  terminal's busy wait keeps it for its grace (above), and any other pass stops it. The first such pass
+  after a working terminal's busy wait starts it afresh. So one bad read after a long working stretch strands
+  nothing. A twin waits off the clock: a person ends one copy, as with a draft. A Retry stops the clock too.
 - **The dim placeholder.** `hc read` has no colours, so `Try "..."` cannot be told from typed text: it
   counts as a draft, and nothing is typed until it goes. A wrong "draft" holds an answer back. The
   other way would type onto someone's words.

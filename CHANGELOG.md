@@ -6,11 +6,16 @@
   session whose turn ended "✻ Waiting for 3 background agents to finish" reports `working` for as long
   as they run, has no hook to come, and takes typed input. Its answer sat at `busy: the agent is
   working` for hours: each pass stopped the busy grace's clock (`pending_since`), which then read as 0 s
-  waited, so the grace never ran out. A working pass of the grace now leaves its clock running, and past
-  the grace a working terminal is typed into as a pane is, with `hc send --if working`: a turn that
-  ended or a dialog that came after the last look types nothing (`waiting: the terminal left working
-  before the send`, no attempt). Until now a working terminal was sent `--if idle`, which refused. The
-  strand rule is unchanged: a working terminal never strands. docs/DESIGN.md, "Core delivery".
+  waited, so the grace never ran out. A working terminal's busy waits (the grace, the hook's wait, the
+  wait for idle after a busy miss) now leave their clock running, and past the grace a working terminal
+  is typed into as a pane is, with `hc send --if working`: a turn that ended or a dialog that came after
+  the last look types nothing (`waiting: the terminal left working before the send`, no attempt). Until
+  now a working terminal was sent `--if idle`, which refused. A terminal the decision saw at rest and
+  that started a turn by the send is still sent `--if idle`. The grace and the strand rule share the
+  clock but not its time: the grace counts from the first busy pass, not from a wait for a terminal that
+  could not be read, and a wait with no end in sight after a busy wait starts its clock afresh, so it
+  still strands after 5 minutes of its own. A working terminal never strands. docs/DESIGN.md, "Core
+  delivery".
 - **Fix: a live hook holds a working session's answer only for the busy grace** (Python and Rust). A
   working session whose delivery hook fired in the last 10 minutes waited for that hook with no other
   bound, though a session waiting on background agents makes no tool call and ends no turn: the answer
