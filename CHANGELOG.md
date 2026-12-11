@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - **Subagents ask their parent, not the operator**. The inbox is for top-level sessions only:
   deep subagents' questions were full of their own jargon, and their parent usually knows the
@@ -270,15 +270,8 @@ and hooks are ready to be shared with a Rust worker.
   - The old session's background watcher ends, and the new one's is no longer ended by
     mistake.
 
-## Unreleased
+## herdr-inbox-ui 0.2.0
 
-- **The herdr-app feed and verbs (B4)**. `herdr-inbox app-feed --ensure` starts one detached writer per
-  app home, which publishes the inbox as a file for the mods, proves its start, backs off a writer that
-  crashes, and leaves when the app does. `herdr-inbox app <verb> --json` answers, drafts, dismisses,
-  retries, hides and acknowledges for a mod: the token check and the write are one transaction, a stale
-  token changes nothing, and the verb's own process never types. It starts the same detached sender as
-  the popup, on the question's own server, and says `held` when none can go. Core answers are `held`
-  until core delivery lands. `tools/app_fixtures/` now holds the contract's generator and validator.
 - **herdr-inbox-ui 0.2.0: answers on every path, quieter, without `[inbox]`.** An answer is
   now a compact block, `✓ Operator answered Q12 — <question>` in green with the answer under
   it, instead of a bordered box. It is drawn for typed and pasted answers and for an idle
@@ -312,15 +305,8 @@ and hooks are ready to be shared with a Rust worker.
     does not.
   - Other agents are typed into as before.
 
-## Unreleased
+## herdr-inbox-ui 0.1.0
 
-- **The herdr-app feed and verbs (B4)**. `herdr-inbox app-feed --ensure` starts one detached writer per
-  app home, which publishes the inbox as a file for the mods, proves its start, backs off a writer that
-  crashes, and leaves when the app does. `herdr-inbox app <verb> --json` answers, drafts, dismisses,
-  retries, hides and acknowledges for a mod: the token check and the write are one transaction, a stale
-  token changes nothing, and the verb's own process never types. It starts the same detached sender as
-  the popup, on the question's own server, and says `held` when none can go. Core answers are `held`
-  until core delivery lands. `tools/app_fixtures/` now holds the contract's generator and validator.
 - **New optional plugin `herdr-inbox-ui`** (`plugins/herdr-inbox-ui`, same marketplace:
   `claude plugin install herdr-inbox-ui@herdr-inbox`). A Claude Code mod (early-access mods API,
   2.1.301+) that draws `ask_operator` and `alert_operator` calls as cards (severity colours),
