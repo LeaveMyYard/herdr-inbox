@@ -43,18 +43,15 @@ impl PaneLook<'_, '_> {
         }
         let waits = self.core && self.waits_unseen(outcome);
         let graced = self.core && !waits && self.in_grace(outcome);
-        // the grace and a wait with no end share the clock, never the time: a
-        // switch from the one to the other starts it afresh
+        // The grace counts on any clock: time already waited, however it was
+        // waited, is time waited. A wait with no end in sight right after a working
+        // terminal's busy wait carries that clock on, capped at the grace: a grace
+        // that ran out stays run out, so nothing that comes and goes (bad reads, an
+        // `error` status) holds the answer back, and the strand rule waits its own
+        // time from there, never the hours a wait for idle may have run.
         let prior = self.prior_reason(id);
-        // a terminal that could not be read right after a working grace carries the
-        // grace's clock, capped at the grace: a grace that ran out stays run out, so
-        // reads that fail now and then never hold the answer back, and the strand
-        // rule still waits its own time before it gives up
-        let carried = self.core && unread(outcome) && prior.is_some_and(graced_only);
-        let afresh = !carried
-            && ((graced && !prior.is_some_and(grace_clock))
-                || (waits && prior.is_some_and(graced_only)));
-        let stranded = (waits && !afresh && !carried)
+        let carried = self.core && (waits || unread(outcome)) && prior.is_some_and(graced_only);
+        let stranded = (waits && !carried)
             .then(|| self.stranded(id, outcome))
             .flatten();
         let Some(claim) = self.claims.get(&id) else {
@@ -66,9 +63,6 @@ impl PaneLook<'_, '_> {
         let written = write(store, id, claim, outcome).and_then(|()| match (self.core, waits) {
             (false, _) => Ok(()),
             _ if carried => store.cap_waiting(id, BUSY_GRACE),
-            _ if afresh => store
-                .stop_waiting(id)
-                .and_then(|()| store.start_waiting(id)),
             (true, true) => store.start_waiting(id),
             // the busy grace counts on: stopped here, it would never run out
             (true, false) if graced => Ok(()),
@@ -103,7 +97,7 @@ impl<'c> PaneLook<'c, '_> {
     /// typed (live 2026-12-11: "✻ Waiting for 3 background agents to finish"
     /// reports `working` for as long as they run), and the hook's wait would come
     /// back each grace in place of the wait for idle. It strands nothing: a working
-    /// terminal has no wait with no end, and one after it starts its clock afresh.
+    /// terminal has no wait with no end, and one after it caps the clock at the grace.
     fn in_grace(&self, outcome: &Outcome) -> bool {
         let Outcome::Pending(reason) = outcome else {
             return false;
@@ -120,21 +114,12 @@ impl<'c> PaneLook<'c, '_> {
         self.q(id).delivery_error.as_deref()?.strip_prefix(PENDING)
     }
 
-    /// Whether `pending_since` is the busy grace's clock for a working terminal:
-    /// one a busy pass started (`set_pending` of a `busy:` reason). A core row's
-    /// clock may be a wait's with no end instead (a terminal that could not be
-    /// read, a refused send): its time is no busy time, and the grace starts at
-    /// this pass, from the first busy moment, as everywhere else.
-    pub(super) fn on_grace_clock(&self, id: i64) -> bool {
-        !(self.core && self.working()) || self.prior_reason(id).is_some_and(grace_clock)
-    }
-
     /// Such a wait that has gone on for [`STRAND_AFTER`], pass after pass, is no
     /// wait: the row then shows as not delivered and leaves the retry listing, so
     /// it costs no more `hc` runs. Its clock is `pending_since`, started by the
     /// first such pass and stopped by any other, so one bad read never strands it;
     /// a working terminal's busy wait keeps the clock for its grace, and the first
-    /// such pass after it starts the clock afresh.
+    /// such pass after it caps the clock at the grace.
     fn stranded(&self, id: i64, outcome: &Outcome) -> Option<Outcome> {
         let Outcome::Pending(reason) = outcome else {
             return None;
@@ -150,16 +135,6 @@ impl<'c> PaneLook<'c, '_> {
 /// and refusals are one wait with no end, on one clock.
 fn graced_only(reason: &str) -> bool {
     reason.starts_with(BUSY) && (!reason.starts_with(BUSY_AT) || reason == BUSY_WORKING)
-}
-
-/// Whether a working terminal's grace counts on the clock left by a pass with
-/// `prior`: a working grace's own wait, or a terminal that could not be read (which
-/// carries the grace's clock on, capped; see `record_outcome`). An unreadable
-/// spell that began at rest lends its time too: the answer is then typed
-/// `--if working` at once, which a turn end or a dialog still refuses. Not
-/// `busy: the agent is error`, nor a refusal: their clock is a wait with no end.
-fn grace_clock(prior: &str) -> bool {
-    graced_only(prior) || prior.starts_with(TERMINAL_UNREAD)
 }
 
 /// An outcome that waits on a terminal that could not be read (a twin's included).

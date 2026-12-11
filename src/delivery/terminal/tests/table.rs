@@ -956,12 +956,10 @@ impl World {
     }
 }
 
-/// A wait with no end at rest (`busy: the agent is error`, refused past its grace)
-/// lends the working grace none of its time: the grace counts from the first
-/// working pass, the live hook keeps its grace, and nothing is typed into the
-/// working agent at once (review of the busy-grace fix, findings 1 and 1b). Past
-/// its own grace it is typed, once.
-fn an_error_wait_lends_the_grace_no_time(hook_live: bool, reason: &str) {
+/// Time already waited is time waited: after a minute at `busy: the agent is
+/// error`, a terminal that turns `working` is past the grace, and is typed
+/// `--if working` at once (which a turn end or a dialog still refuses), hook or not.
+fn an_error_wait_counts_toward_the_grace(hook_live: bool) {
     let mut w = rows().remove(0)["world"].clone();
     w["status"] = json!("working");
     w["hook_live"] = json!(hook_live);
@@ -970,26 +968,54 @@ fn an_error_wait_lends_the_grace_no_time(hook_live: bool, reason: &str) {
     let world = World::new(&w);
     let hosted = world.hosted(&w);
     world.pass(&hosted, Mode::default());
-    assert_eq!(*hosted.hc.tried.lock().unwrap(), 0, "the grace starts now");
-    let error = world.question().delivery_error.unwrap();
-    assert_eq!(error, format!("pending: {reason}"));
-    assert!(world.clock_younger_than(5), "the grace's own clock");
-    world.pass(&hosted, Mode::default());
-    assert_eq!(*hosted.hc.tried.lock().unwrap(), 0, "still within it");
-    world.age_clock(BUSY_GRACE + Duration::from_secs(1));
-    world.pass(&hosted, Mode::default());
     assert_eq!(*hosted.hc.sent_at.lock().unwrap(), ["working"]);
     assert_eq!(world.state()["state"], "delivered");
 }
 
 #[test]
-fn an_error_terminal_that_turns_working_gets_a_grace_of_its_own() {
-    an_error_wait_lends_the_grace_no_time(false, "busy: the agent is working");
+fn an_error_terminal_that_turns_working_is_typed_past_the_grace() {
+    an_error_wait_counts_toward_the_grace(false);
 }
 
 #[test]
-fn an_error_terminal_that_turns_working_leaves_its_hook_the_grace() {
-    an_error_wait_lends_the_grace_no_time(true, inbox_core::deliver::HOOK_WAIT);
+fn an_error_terminal_that_turns_working_with_a_live_hook_is_typed_past_the_grace() {
+    an_error_wait_counts_toward_the_grace(true);
+}
+
+/// A terminal that flips between `error` and `working` never holds the answer
+/// back (review of the busy-grace fix, round 3): each error pass after the grace
+/// carries its clock on, capped, so the next working pass types it, once.
+#[test]
+fn an_error_status_that_comes_and_goes_does_not_hold_the_answer_back() {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("working");
+    let mut error = w.clone();
+    error["status"] = json!("error");
+    let world = World::new(&w);
+    let good = world.hosted(&w);
+    world.pass(&good, Mode::default());
+    for _ in 0..5 {
+        world.pass(&world.hosted(&error), Mode::default());
+        world.pass(&good, Mode::default());
+        world.age_clock(BUSY_GRACE + Duration::from_secs(1));
+    }
+    assert_eq!(*good.hc.sent_at.lock().unwrap(), ["working"]);
+    assert_eq!(good.hc.typed.lock().unwrap().len(), 1);
+    assert_eq!(world.state()["state"], "delivered");
+}
+
+/// A working grace's clock, capped, carried by an `error` pass: the strand rule
+/// counts its own time from there, not the hour the working wait ran.
+#[test]
+fn an_error_pass_after_a_long_working_wait_does_not_strand() {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("error");
+    w["pending_for"] = json!(3600);
+    let world = World::new(&w);
+    world.pass(&world.hosted(&w), Mode::default());
+    let error = world.question().delivery_error.unwrap();
+    assert!(error.starts_with("pending: waiting:"), "{error}");
+    assert!(world.clock_younger_than(BUSY_GRACE.as_secs() + 5));
 }
 
 /// Reads that fail now and then never hold a working terminal's answer back
@@ -1018,8 +1044,8 @@ fn reads_that_fail_now_and_then_do_not_hold_the_answer_back() {
 }
 
 /// The time an unreadable terminal waited counts as the grace's once it reads
-/// `working` (a carried grace and a wait begun at rest leave the same row): it is
-/// typed `--if working` at once, which a turn end or a dialog still refuses.
+/// `working`: it is typed `--if working` at once, which a turn end or a dialog
+/// still refuses.
 #[test]
 fn an_unread_terminal_that_turns_out_working_is_typed_if_still_working() {
     let mut w = rows().remove(0)["world"].clone();

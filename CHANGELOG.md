@@ -12,12 +12,9 @@
   the last look types nothing (`waiting: the terminal left working before the send`, no attempt). Until
   now a working terminal was sent `--if idle`, which refused. A terminal the decision saw at rest and
   that started a turn by the send is still sent `--if idle`. The grace and the strand rule share the
-  clock: the grace counts from the first busy pass, or from when a terminal could not be read (it is
-  typed `--if working` as soon as it reads `working` past that time), never from a refused send or
-  `busy: the agent is error`. A bad read after a busy wait carries the grace's clock on, capped at the
-  grace, so reads that fail now and then never hold the answer back, and it still strands only after
-  about 5 minutes of its own; any other wait with no end in sight after a busy wait starts its clock
-  afresh. A working terminal never strands. docs/DESIGN.md, "Core
+  clock: the grace counts on any time already waited, and a wait with no end in sight right after a busy
+  wait (a bad read, `error`, a refused send) carries the clock on, capped at the grace, so nothing that
+  comes and goes holds the answer back, and it still strands only after about 5 minutes of its own. A working terminal never strands. docs/DESIGN.md, "Core
   delivery".
 - **Fix: a live hook holds a working session's answer only for the busy grace** (Python and Rust). A
   working session whose delivery hook fired in the last 10 minutes waited for that hook with no other
