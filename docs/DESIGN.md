@@ -1420,12 +1420,19 @@ row is one more attempt under the normal rules.
   that left a working terminal waiting stopped that clock, and a stopped clock reads as 0 s waited, so the
   grace never ran out: the row sat at `busy: the agent is working` with `pending_since` NULL and no try,
   forever. A working terminal's busy wait (`busy: the agent is working`, the hook's wait, or the wait for
-  idle after a busy miss) now leaves the clock running. The two share the clock, never its time. The grace
-  counts only on a clock a busy pass started (the row's reason before the pass is a `busy:` one): after a
-  wait for a terminal that could not be read, or a refused send, the grace starts at the first working
-  pass, from the first busy moment as everywhere else, so the hook keeps its grace and nothing is typed
-  into the working agent at once. A wait with no end in sight right after a working terminal's busy wait
-  starts the clock afresh, so it strands after `STRAND_AFTER` of its own. `busy: the agent is error` is
+  idle after a busy miss) now leaves the clock running. The two share the clock, never its time beyond
+  the grace. The grace counts only on a clock a working grace or an unreadable terminal left (the row's
+  reason before the pass is a working terminal's `busy:` one, or `waiting: cannot read …`): after a
+  refused send or `busy: the agent is error` the grace starts at the first working pass, from the first
+  busy moment as everywhere else, so the hook keeps its grace and nothing is typed into the working agent
+  at once. A bad read right after a working terminal's busy wait carries that clock on, capped at the
+  grace (`cap_waiting`): a grace that ran out stays run out, so reads that fail now and then never hold
+  the answer back (review round 2: each bad read used to restart the clock and each good pass the grace,
+  and the answer waited forever), and the strand rule waits `STRAND_AFTER` less at most the grace of its
+  own. The cost: a carried grace and an unreadable spell begun at rest leave the same row, so time spent
+  unreadable counts as grace time once the terminal reads `working`, and the answer is then typed
+  `--if working` at once, which a turn end or a dialog still refuses. Any other wait with no end in sight
+  right after a working terminal's busy wait starts the clock afresh. `busy: the agent is error` is
   the exception on both sides: its grace and the refusals after it are one wait with no end, on one clock.
   The send is `--if working` only when the decision's look saw `working` and gave it the grace: a terminal
   seen at rest that started a turn by the last look is sent `--if idle`, which `hc` refuses.
@@ -1447,8 +1454,8 @@ row is one more attempt under the normal rules.
   terminal is typed into past the grace, and a draft or a dialog has a person to clear them: those stay
   pending, with their reason showing. The clock is `pending_since`: the first such pass starts it, a working
   terminal's busy wait keeps it for its grace (above), and any other pass stops it. The first such pass
-  after a working terminal's busy wait starts it afresh. So one bad read after a long working stretch strands
-  nothing. A twin waits off the clock: a person ends one copy, as with a draft. A Retry stops the clock too.
+  after a working terminal's busy wait starts it afresh, or for a bad read caps it at the grace. So a bad
+  read after a long working stretch strands nothing before about 5 minutes of its own. A twin waits off the clock: a person ends one copy, as with a draft. A Retry stops the clock too.
 - **The dim placeholder.** `hc read` has no colours, so `Try "..."` cannot be told from typed text: it
   counts as a draft, and nothing is typed until it goes. A wrong "draft" holds an answer back. The
   other way would type onto someone's words.

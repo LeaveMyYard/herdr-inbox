@@ -9,6 +9,7 @@ use inbox_core::deliver::{
     BUSY_WAIT_IDLE, NOT_IDLE, Outcome, STRANDED, TERMINAL_UNREAD, terminal_unread,
 };
 
+use super::BUSY_GRACE;
 use super::look::PaneLook;
 use crate::clock::now_minus;
 use crate::delivery::terminal::SHARED;
@@ -45,9 +46,15 @@ impl PaneLook<'_, '_> {
         // the grace and a wait with no end share the clock, never the time: a
         // switch from the one to the other starts it afresh
         let prior = self.prior_reason(id);
-        let afresh = (graced && !prior.is_some_and(|r| r.starts_with(BUSY)))
-            || (waits && prior.is_some_and(graced_only));
-        let stranded = (waits && !afresh)
+        // a terminal that could not be read right after a working grace carries the
+        // grace's clock, capped at the grace: a grace that ran out stays run out, so
+        // reads that fail now and then never hold the answer back, and the strand
+        // rule still waits its own time before it gives up
+        let carried = self.core && unread(outcome) && prior.is_some_and(graced_only);
+        let afresh = !carried
+            && ((graced && !prior.is_some_and(grace_clock))
+                || (waits && prior.is_some_and(graced_only)));
+        let stranded = (waits && !afresh && !carried)
             .then(|| self.stranded(id, outcome))
             .flatten();
         let Some(claim) = self.claims.get(&id) else {
@@ -58,6 +65,7 @@ impl PaneLook<'_, '_> {
         let store = self.ctx.store;
         let written = write(store, id, claim, outcome).and_then(|()| match (self.core, waits) {
             (false, _) => Ok(()),
+            _ if carried => store.cap_waiting(id, BUSY_GRACE),
             _ if afresh => store
                 .stop_waiting(id)
                 .and_then(|()| store.start_waiting(id)),
@@ -118,7 +126,7 @@ impl<'c> PaneLook<'c, '_> {
     /// read, a refused send): its time is no busy time, and the grace starts at
     /// this pass, from the first busy moment, as everywhere else.
     pub(super) fn on_grace_clock(&self, id: i64) -> bool {
-        !(self.core && self.working()) || self.prior_reason(id).is_some_and(|r| r.starts_with(BUSY))
+        !(self.core && self.working()) || self.prior_reason(id).is_some_and(grace_clock)
     }
 
     /// Such a wait that has gone on for [`STRAND_AFTER`], pass after pass, is no
@@ -142,6 +150,21 @@ impl<'c> PaneLook<'c, '_> {
 /// and refusals are one wait with no end, on one clock.
 fn graced_only(reason: &str) -> bool {
     reason.starts_with(BUSY) && (!reason.starts_with(BUSY_AT) || reason == BUSY_WORKING)
+}
+
+/// Whether a working terminal's grace counts on the clock left by a pass with
+/// `prior`: a working grace's own wait, or a terminal that could not be read (which
+/// carries the grace's clock on, capped; see `record_outcome`). An unreadable
+/// spell that began at rest lends its time too: the answer is then typed
+/// `--if working` at once, which a turn end or a dialog still refuses. Not
+/// `busy: the agent is error`, nor a refusal: their clock is a wait with no end.
+fn grace_clock(prior: &str) -> bool {
+    graced_only(prior) || prior.starts_with(TERMINAL_UNREAD)
+}
+
+/// An outcome that waits on a terminal that could not be read (a twin's included).
+fn unread(outcome: &Outcome) -> bool {
+    matches!(outcome, Outcome::Pending(r) if r.starts_with(TERMINAL_UNREAD))
 }
 
 /// The busy grace's reason at `working`.

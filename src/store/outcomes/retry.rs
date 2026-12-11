@@ -71,6 +71,20 @@ impl Store {
         Ok(())
     }
 
+    /// The clock goes on but reads at most `at_most` old (and starts now if it
+    /// does not run): a grace that ran out stays run out, and what comes next
+    /// counts its own time from there.
+    pub fn cap_waiting(&self, qid: i64, at_most: Duration) -> rusqlite::Result<()> {
+        let floor = now_minus(at_most);
+        self.db().execute(
+            "UPDATE question_ext SET pending_since = CASE \
+             WHEN pending_since IS NULL OR pending_since = '' THEN ? \
+             WHEN pending_since < ? THEN ? ELSE pending_since END WHERE id = ?",
+            params![now(), floor, floor, qid],
+        )?;
+        Ok(())
+    }
+
     /// A pass found a terminal it could read and a wait with an end: the clock stops.
     pub fn stop_waiting(&self, qid: i64) -> rusqlite::Result<()> {
         self.db().execute(

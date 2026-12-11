@@ -956,24 +956,18 @@ impl World {
     }
 }
 
-/// A terminal that could not be read leaves its wait's clock behind, and the grace
-/// counts from the first busy pass after it, not from that wait: the live hook
-/// keeps its grace, and nothing is typed into the working agent at once (review of
-/// the busy-grace fix, finding 1). Past its own grace it is typed, once.
-fn a_wait_with_no_end_lends_the_grace_no_time(hook_live: bool, reason: &str) {
+/// A wait with no end at rest (`busy: the agent is error`, refused past its grace)
+/// lends the working grace none of its time: the grace counts from the first
+/// working pass, the live hook keeps its grace, and nothing is typed into the
+/// working agent at once (review of the busy-grace fix, findings 1 and 1b). Past
+/// its own grace it is typed, once.
+fn an_error_wait_lends_the_grace_no_time(hook_live: bool, reason: &str) {
     let mut w = rows().remove(0)["world"].clone();
     w["status"] = json!("working");
     w["hook_live"] = json!(hook_live);
-    let mut unread = w.clone();
-    unread["record"] = json!("missing");
+    w["pending_for"] = json!(60);
+    w["pending_reason"] = json!("busy: the agent is error");
     let world = World::new(&w);
-    world.pass(&world.hosted(&unread), Mode::default());
-    let error = world.question().delivery_error.unwrap();
-    assert!(
-        error.starts_with("pending: waiting: cannot read"),
-        "{error}"
-    );
-    world.age_clock(Duration::from_secs(60));
     let hosted = world.hosted(&w);
     world.pass(&hosted, Mode::default());
     assert_eq!(*hosted.hc.tried.lock().unwrap(), 0, "the grace starts now");
@@ -989,13 +983,56 @@ fn a_wait_with_no_end_lends_the_grace_no_time(hook_live: bool, reason: &str) {
 }
 
 #[test]
-fn an_unread_terminal_that_turns_out_working_gets_a_grace_of_its_own() {
-    a_wait_with_no_end_lends_the_grace_no_time(false, "busy: the agent is working");
+fn an_error_terminal_that_turns_working_gets_a_grace_of_its_own() {
+    an_error_wait_lends_the_grace_no_time(false, "busy: the agent is working");
 }
 
 #[test]
-fn an_unread_terminal_that_turns_out_working_leaves_its_hook_the_grace() {
-    a_wait_with_no_end_lends_the_grace_no_time(true, inbox_core::deliver::HOOK_WAIT);
+fn an_error_terminal_that_turns_working_leaves_its_hook_the_grace() {
+    an_error_wait_lends_the_grace_no_time(true, inbox_core::deliver::HOOK_WAIT);
+}
+
+/// Reads that fail now and then never hold a working terminal's answer back
+/// (review of the busy-grace fix, round 2): each bad read carries the grace's
+/// clock on, capped at the grace, so the first good pass past the grace types it,
+/// once. Before, each bad read restarted the clock and each good pass the grace,
+/// and the answer waited forever, as in the live bug.
+#[test]
+fn reads_that_fail_now_and_then_do_not_hold_the_answer_back() {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("working");
+    let mut unread = w.clone();
+    unread["record"] = json!("missing");
+    let world = World::new(&w);
+    let good = world.hosted(&w);
+    world.pass(&good, Mode::default());
+    for _ in 0..5 {
+        world.pass(&world.hosted(&unread), Mode::default());
+        world.age_clock(BUSY_GRACE + Duration::from_secs(1));
+        world.pass(&good, Mode::default());
+        world.age_clock(BUSY_GRACE + Duration::from_secs(1));
+    }
+    assert_eq!(*good.hc.sent_at.lock().unwrap(), ["working"]);
+    assert_eq!(good.hc.typed.lock().unwrap().len(), 1);
+    assert_eq!(world.state()["state"], "delivered");
+}
+
+/// The time an unreadable terminal waited counts as the grace's once it reads
+/// `working` (a carried grace and a wait begun at rest leave the same row): it is
+/// typed `--if working` at once, which a turn end or a dialog still refuses.
+#[test]
+fn an_unread_terminal_that_turns_out_working_is_typed_if_still_working() {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("working");
+    let mut unread = w.clone();
+    unread["record"] = json!("missing");
+    let world = World::new(&w);
+    world.pass(&world.hosted(&unread), Mode::default());
+    world.age_clock(Duration::from_secs(60));
+    let hosted = world.hosted(&w);
+    world.pass(&hosted, Mode::default());
+    assert_eq!(*hosted.hc.sent_at.lock().unwrap(), ["working"]);
+    assert_eq!(world.state()["state"], "delivered");
 }
 
 /// Its busy miss spent, a working terminal's answer waits for idle pass after
@@ -1017,9 +1054,9 @@ fn a_working_answer_waiting_for_idle_stays_so() {
     assert_eq!(*hosted.hc.tried.lock().unwrap(), 0);
 }
 
-/// A working terminal's busy wait lends no time to a wait with no end after it:
-/// an hour waiting for idle, then one bad read, strands nothing, and the bad read
-/// starts a clock of its own (review finding 4).
+/// A working terminal's busy wait lends a bad read after it at most the grace:
+/// an hour waiting for idle, then bad reads, strand nothing until they have
+/// waited 300 s of their own (review finding 4).
 #[test]
 fn a_long_wait_for_idle_then_a_bad_read_does_not_strand() {
     let mut w = rows().remove(0)["world"].clone();
@@ -1027,18 +1064,21 @@ fn a_long_wait_for_idle_then_a_bad_read_does_not_strand() {
     w["record"] = json!("missing");
     let world = World::new(&w);
     world.waiting_for_idle(Duration::from_secs(3600));
-    world.pass(&world.hosted(&w), Mode::default());
-    let error = world.question().delivery_error.unwrap();
-    assert!(
-        error.starts_with("pending: waiting: cannot read"),
-        "{error}"
-    );
-    assert!(world.clock_younger_than(5));
+    for _ in 0..2 {
+        world.pass(&world.hosted(&w), Mode::default());
+        let error = world.question().delivery_error.unwrap();
+        assert!(
+            error.starts_with("pending: waiting: cannot read"),
+            "{error}"
+        );
+        assert!(world.clock_younger_than(BUSY_GRACE.as_secs() + 5));
+    }
 }
 
-/// The same after most of a working grace: the bad read's wait is 300 s of its own.
+/// After most of a working grace, a bad read carries the grace's clock on as it
+/// is: the grace still runs out on time, and nothing strands.
 #[test]
-fn a_bad_read_after_a_working_grace_starts_its_own_clock() {
+fn a_bad_read_after_a_working_grace_carries_its_clock() {
     let mut w = rows().remove(0)["world"].clone();
     w["status"] = json!("working");
     w["pending_for"] = json!(19);
@@ -1050,5 +1090,6 @@ fn a_bad_read_after_a_working_grace_starts_its_own_clock() {
         error.starts_with("pending: waiting: cannot read"),
         "{error}"
     );
-    assert!(world.clock_younger_than(5));
+    assert!(!world.clock_younger_than(15), "the grace's clock, not a new one");
+    assert!(world.clock_younger_than(25));
 }
