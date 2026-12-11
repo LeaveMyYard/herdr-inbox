@@ -1381,8 +1381,10 @@ whose session has no path yet reads as `no record` and waits. Checked on a real 
 directory, with `deliver` and the worker under the first.
 
 **Typing.** The input box is the composer parser over `hc read`. Then one more look, which must find the
-same process and conversation, the box read again, then `hc send --json --if idle <t> -- <text>` (at `done`,
-with no `--if`: see below), with `HC_SOCKET` set to the socket just tried, so that `hc` cannot find another core by its own rule.
+same process and conversation, the box read again, then `hc send --json --if idle <t> -- <text>` (at `working`,
+past the busy grace, `--if working`; at `done`, with no `--if`: see below), with `HC_SOCKET` set to the socket
+just tried, so that `hc` cannot find another core by its own rule. `--if <word>` makes `hc` type only if the
+status is still exactly that word.
 
 **A person typing at that moment is not covered, at any status.** A pane has the focus rule. A core has no viewer to
 ask, and `hc send`'s pause is no stand-in: it waits for a person to stop, then pastes after their text and
@@ -1396,7 +1398,7 @@ sees it. Closing the window needs a conditional send in `hc` itself.
 | exit 0 | Typed, verified in the transcript as in a pane. `started: false` is no failure |
 | Stopped by the 30 s bound, or any way `hc` may have got there | Counts as typed. Only the transcript decides, so the guard against typing twice rests on that transcript being flushed: a turn that ends within about 90 ms of the text (only a stub model does) can miss it |
 | 9 `blocked` | `blocked: the agent is at a prompt or dialog`, no attempt |
-| 10 `status_mismatch` (only with `--if`) | `waiting: the terminal reports <status>, and hc types only at idle`, no attempt |
+| 10 `status_mismatch` (only with `--if`) | `waiting: the terminal reports <status>, and hc types only at idle`, no attempt; after `--if working`, `waiting: the terminal left working before the send` |
 | 3 `not_found`, 11 `finished` | `no live agent in pane t3`: a counted try |
 | No core, no `hc` | `waiting: cannot read the agent's terminal`, no attempt |
 | Anything else | `hc send failed: <message>`, a failed attempt |
@@ -1407,13 +1409,25 @@ row is one more attempt under the normal rules.
 
 **What differs from a pane.**
 
-- **Past the grace.** A pane is typed into while the agent works. `--if idle` refuses, so a working
-  terminal waits for its hook or for idle. A refused send costs no attempt.
+- **Past the grace.** A working terminal is typed into, as a pane is: `hc send --if working`, so a turn
+  that ended or a dialog that came after the last look types nothing. Until 2026-12-11 it was `--if idle`,
+  which refused, on the view that a working terminal has its Stop hook to come. Live, a session whose turn
+  ended "✻ Waiting for 3 background agents to finish" reported `working` for as long as they ran, with no
+  hook to come and an empty box that takes typed input (probe 3, the Q45 note): its answer waited for
+  hours. A refused send costs no attempt.
+
+  **The grace's clock.** The grace counts from `pending_since`, the clock the strand rule shares. A pass
+  that left a working terminal waiting stopped that clock, and a stopped clock reads as 0 s waited, so the
+  grace never ran out: the row sat at `busy: the agent is working` with `pending_since` NULL and no try,
+  forever. A working pass of the grace (`busy: the agent is working`, or the hook's wait) now leaves the
+  clock running. Only a clock younger than the grace gets there, and past the grace the pass types, so it
+  strands nothing. A wait with no end in sight right after it takes the clock on, and strands at most the
+  grace and a pass early.
 - **`done`.** Claude Code 2.1.319 reports `done` after a finished turn, until the next one. `idle` is
   a fresh session or an interrupted turn, and a turn interrupted before any output puts the prompt back
   in the box, which reads as a draft. `hc send --if` knows `idle` and `working` only. So at `done` the
-  send is plain, after the same reads, and at every other status it is `--if idle` (operator's decision on
-  #146). Never `--force`, and `hc` still refuses `blocked`. The watcher takes `done` as at rest and
+  send is plain, after the same reads (operator's decision on #146), at `working` it is `--if working`,
+  and at every other status `--if idle`. Never `--force`, and `hc` still refuses `blocked`. The watcher takes `done` as at rest and
   carries the answer with no typing, which is the usual case. Typing at `done` is what comes when there
   is no live watcher: past `WATCH_MAX_SECONDS`, or a watcher that died or never started.
 
@@ -1424,8 +1438,8 @@ row is one more attempt under the normal rules.
   unreadable on every pass for 5 minutes (`STRAND_AFTER`) becomes `not delivered: <reason>`, a failed
   attempt: ⚠ in the popup and the feed, with `auto_retry` false, and out of the worker's listing, so it
   costs no more `hc` runs. Its hook, its watcher, `check_answers` and Retry can still bring it. A working
-  terminal has its Stop hook to come, and a draft or a dialog a person to clear them: those stay pending,
-  with their reason showing. The clock is `pending_since`: the first such pass starts it and any other
+  terminal is typed into past the grace, and a draft or a dialog has a person to clear them: those stay
+  pending, with their reason showing. The clock is `pending_since`: the first such pass starts it and any other
   pass stops it, so one bad read after a long working stretch strands nothing. A twin waits off the clock: a
   person ends one copy, as with a draft. A Retry stops the clock too.
 - **The dim placeholder.** `hc read` has no colours, so `Try "..."` cannot be told from typed text: it

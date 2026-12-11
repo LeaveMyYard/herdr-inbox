@@ -21,7 +21,7 @@ use inbox_core::deliver::{MAX_STALE_RETRIES, Mode};
 use serde_json::{Value, json};
 
 use crate::claude::Transcripts;
-use crate::delivery::run::{Ctx, Unreadable, deliver_batch};
+use crate::delivery::run::{BUSY_GRACE, Ctx, Unreadable, deliver_batch};
 use crate::delivery::terminal::{Hosted, Seen, Terminals};
 use crate::host::core::Machine;
 use crate::host::core::hc::{Hc, NO_TERMINAL, Sent};
@@ -835,10 +835,11 @@ fn an_error_terminal_keeps_its_clock_through_the_grace() {
     );
 }
 
-/// A busy pass while working sets the grace's clock, and must not leave it running:
-/// a bad read after it starts a wait of its own.
+/// A busy pass while working sets the grace's clock and leaves it running: the
+/// grace must run out, pass after pass (live 2026-12-11, Bug 1: a stopped clock
+/// read as 0 s waited, so the grace never ended and nothing was ever typed).
 #[test]
-fn a_working_pass_leaves_no_clock_behind() {
+fn a_working_pass_keeps_the_graces_clock() {
     let mut w = rows().remove(0)["world"].clone();
     w["status"] = json!("working");
     let world = World::new(&w);
@@ -846,5 +847,60 @@ fn a_working_pass_leaves_no_clock_behind() {
     world.pass(&hosted, Mode::default());
     let error = world.question().delivery_error.unwrap();
     assert_eq!(error, "pending: busy: the agent is working");
+    assert!(world.store.pending_since(world.id).unwrap().is_some());
+}
+
+impl World {
+    /// The clock, if it runs (it started moments ago), as it reads `ago` later.
+    fn age_clock(&self, ago: Duration) {
+        self.store
+            .db()
+            .execute(
+                "UPDATE question_ext SET pending_since = ? WHERE id = ? AND pending_since IS NOT NULL",
+                (crate::clock::now_minus(ago), self.id),
+            )
+            .unwrap();
+    }
+}
+
+/// Claude Code "✻ Waiting for 3 background agents to finish": its turn is over,
+/// the terminal reports `working` for as long as they run, and the box takes typed
+/// input. The answer waits out the grace from its first busy pass, then is typed
+/// `--if working`, once, however many passes follow.
+fn a_working_terminal_is_typed_once_the_grace_runs_out(hook_live: bool) {
+    let mut w = rows().remove(0)["world"].clone();
+    w["status"] = json!("working");
+    w["hook_live"] = json!(hook_live);
+    let world = World::new(&w);
+    let hosted = world.hosted(&w);
+    world.pass(&hosted, Mode::default());
+    world.pass(&hosted, Mode::default());
+    assert_eq!(*hosted.hc.tried.lock().unwrap(), 0, "within the grace");
+    world.age_clock(BUSY_GRACE + Duration::from_secs(1));
+    world.pass(&hosted, Mode::default());
+    world.pass(&hosted, Mode::default());
+    assert_eq!(*hosted.hc.sent_at.lock().unwrap(), ["working"]);
+    assert_eq!(hosted.hc.typed.lock().unwrap().len(), 1);
+    assert_eq!(world.state()["state"], "delivered");
+}
+
+#[test]
+fn a_working_terminal_is_typed_once_its_busy_grace_runs_out() {
+    a_working_terminal_is_typed_once_the_grace_runs_out(false);
+}
+
+/// Bug 2: a live hook bounds nothing when no tool call or turn end comes.
+#[test]
+fn a_working_terminal_whose_hook_is_live_is_typed_once_the_grace_runs_out() {
+    a_working_terminal_is_typed_once_the_grace_runs_out(true);
+}
+
+/// The grace a working pass keeps strands nothing: a refused send past it stops
+/// the clock, and a bad read after that starts a wait of its own.
+#[test]
+fn a_refusal_past_the_grace_stops_its_clock() {
+    let (row, world) = world_of("working-left-at-the-send");
+    let hosted = world.hosted(&row["world"]);
+    world.pass(&hosted, mode_of(&row));
     assert_eq!(world.store.pending_since(world.id).unwrap(), None);
 }

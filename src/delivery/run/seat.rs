@@ -4,16 +4,17 @@
 //! differ.
 //!
 //! **Core typing.** The pass looks once more right before the send: the same
-//! process, the same conversation. `hc send --if idle` then settles the status
-//! itself, in the core, so what it refuses was never typed and costs no attempt.
-//! At `done`, which `--if` has no word for, the send is plain, on that last look.
+//! process, the same conversation. `hc send --if <status>` then settles the status
+//! itself, in the core, so what it refuses was never typed and costs no attempt:
+//! `--if working` past the busy grace, `--if idle` otherwise. At `done`, which
+//! `--if` has no word for, the send is plain, on that last look.
 
 use std::path::{Path, PathBuf};
 
 use herdr_agent_kit::agent_session::claude::io::ProjectsRoot;
 use herdr_agent_kit::herdr_api::Sanitized;
 use inbox_core::deliver::{
-    Agent, BLOCKED_WAIT, Composer, NO_AGENT, Prompted, not_idle, terminal_unread,
+    Agent, BLOCKED_WAIT, Composer, LEFT_WORKING, NO_AGENT, Prompted, not_idle, terminal_unread,
 };
 
 use super::Ctx;
@@ -23,7 +24,7 @@ use crate::delivery::pane::{composer, live_agent, panel, prompt};
 use crate::delivery::plans::question_family;
 use crate::delivery::screen::{composer_state, panel_focused};
 use crate::delivery::terminal::{REPLACED, SHARED, Seated, Seen};
-use crate::host::core::hc::Sent;
+use crate::host::core::hc::{Sent, if_word};
 use crate::store::sessions::{record_session, session_transcript};
 use crate::store::{Question, Store};
 
@@ -174,6 +175,9 @@ impl PaneLook<'_, '_> {
         match self.ctx.core.send(&self.pane, text.as_str(), &status) {
             Sent::Typed => Prompted::Sent,
             Sent::Blocked => Prompted::Refused(BLOCKED_WAIT.into()),
+            Sent::NotIdle if if_word(&status) == Some("working") => {
+                Prompted::Refused(LEFT_WORKING.into())
+            }
             Sent::NotIdle => Prompted::Refused(not_idle(&status)),
             Sent::Gone => Prompted::Failed(format!("{NO_AGENT} {}", self.pane)),
             Sent::Unread(why) => Prompted::Refused(terminal_unread(why)),

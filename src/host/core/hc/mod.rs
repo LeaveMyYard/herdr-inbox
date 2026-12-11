@@ -46,7 +46,7 @@ pub enum Sent {
     Typed,
     /// Nothing was typed: the terminal is at a prompt or dialog.
     Blocked,
-    /// Nothing was typed: the terminal's status is not `idle`.
+    /// Nothing was typed: the terminal's status is not the `--if` word ([`if_word`]).
     NotIdle,
     /// Nothing was typed: the terminal or its program is gone.
     Gone,
@@ -69,13 +69,27 @@ pub trait Hc: Send + Sync {
     fn list(&self) -> Vec<String>;
 }
 
-/// The arguments of a send. `--if idle` for every status but `done`: Claude Code
-/// stays at `done` after a finished turn, and `--if` has no such word, so that is a
-/// plain send. `hc` still refuses `blocked` there, and the reads before it hold.
+/// The `--if` of a send to a terminal last seen at `status`: `hc` types only if
+/// the status is still exactly that word. `working` past the busy grace is typed
+/// `--if working`, as a pane is typed into while its agent works: Claude Code
+/// "✻ Waiting for 3 background agents to finish" reports `working` for as long
+/// as they run, yet takes typed input, and no hook fires meanwhile (live
+/// 2026-12-11). `done` has no `--if` word: Claude Code stays there after a
+/// finished turn, so that is a plain send, and `hc` still refuses `blocked`
+/// there. Every other status is `--if idle`, which `hc` refuses.
+pub fn if_word(status: &str) -> Option<&'static str> {
+    match status {
+        "done" => None,
+        "working" => Some("working"),
+        _ => Some("idle"),
+    }
+}
+
+/// The arguments of a send ([`if_word`]). The reads before it hold at every status.
 fn send_args<'a>(address: &'a str, text: &'a str, status: &str) -> Vec<&'a str> {
     let mut args = vec!["send", "--json"];
-    if status != "done" {
-        args.extend(["--if", "idle"]);
+    if let Some(word) = if_word(status) {
+        args.extend(["--if", word]);
     }
     args.extend([address, "--", text]);
     args
